@@ -6,6 +6,156 @@ import { auth } from '../middleware/auth.js';
 import { calculateGpa, calculateTarget } from '../services/academic.js';
 const router = Router();
 const DEFAULT_SCALE = [['A',4],['A-',3.67],['B+',3.33],['B',3],['B-',2.67],['C+',2.33],['C',2],['D',1],['F',0]];
+// Academic Calendar validation helpers
+const EVENT_TYPES = [
+  'Assignment',
+  'Project',
+  'Quiz',
+  'Examination',
+  'Presentation',
+  'Other'
+];
+
+const EVENT_PRIORITIES = [
+  'High',
+  'Medium',
+  'Low'
+];
+
+const EVENT_STATUSES = [
+  'Pending',
+  'Completed'
+];
+
+function isValidEventDate(value) {
+  if (
+    typeof value !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(value)
+  ) {
+    return false;
+  }
+
+  const date = new Date(`${value}T00:00:00Z`);
+
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value
+  );
+}
+
+function validateEventBody(body) {
+  const title = typeof body.title === 'string'
+    ? body.title.trim()
+    : '';
+
+  const description = typeof body.description === 'string'
+    ? body.description.trim()
+    : '';
+
+  const semesterId = Number(body.semester_id);
+
+  const subjectId =
+    body.subject_id === null ||
+    body.subject_id === undefined ||
+    body.subject_id === ''
+      ? null
+      : Number(body.subject_id);
+
+  const eventType = body.event_type || 'Other';
+  const priority = body.priority || 'Medium';
+  const status = body.status || 'Pending';
+
+  if (!title || title.length > 150) {
+    return {
+      error: 'Title is required and must not exceed 150 characters.'
+    };
+  }
+
+  if (!Number.isInteger(semesterId) || semesterId <= 0) {
+    return {
+      error: 'Please select a valid semester.'
+    };
+  }
+
+  if (
+    subjectId !== null &&
+    (!Number.isInteger(subjectId) || subjectId <= 0)
+  ) {
+    return {
+      error: 'Please select a valid subject.'
+    };
+  }
+
+  if (!isValidEventDate(body.due_date)) {
+    return {
+      error: 'Please provide a valid due date in YYYY-MM-DD format.'
+    };
+  }
+
+  if (!EVENT_TYPES.includes(eventType)) {
+    return {
+      error: 'Invalid event category.'
+    };
+  }
+
+  if (!EVENT_PRIORITIES.includes(priority)) {
+    return {
+      error: 'Invalid event priority.'
+    };
+  }
+
+  if (!EVENT_STATUSES.includes(status)) {
+    return {
+      error: 'Invalid event status.'
+    };
+  }
+
+  return {
+    data: {
+      title,
+      description: description || null,
+      semester_id: semesterId,
+      subject_id: subjectId,
+      event_type: eventType,
+      due_date: body.due_date,
+      priority,
+      status
+    }
+  };
+}
+
+async function validateEventRelations(
+  db,
+  userId,
+  semesterId,
+  subjectId
+) {
+  const [semesters] = await db.execute(
+    `SELECT semester_id
+     FROM semesters
+     WHERE semester_id = ? AND user_id = ?`,
+    [semesterId, userId]
+  );
+
+  if (!semesters.length) {
+    return 'Semester not found.';
+  }
+
+  if (subjectId !== null) {
+    const [subjects] = await db.execute(
+      `SELECT subject_id
+       FROM subjects
+       WHERE subject_id = ? AND semester_id = ?`,
+      [subjectId, semesterId]
+    );
+
+    if (!subjects.length) {
+      return 'The selected subject does not belong to this semester.';
+    }
+  }
+
+  return null;
+}
 router.post('/auth/register', async (req,res,next) => { try {
   const {name,email,password}=req.body; if(!name||!email||!password||password.length<8) return res.status(400).json({message:'Name, valid email and password (at least 8 characters) are required.'});
   const hash=await bcrypt.hash(password,12); const [r]=await pool.execute('INSERT INTO users(name,email,password_hash) VALUES(?,?,?)',[name.trim(),email.trim().toLowerCase(),hash]);
@@ -161,6 +311,131 @@ router.post('/grading-scales', auth, async (req, res, next) => {
     res.status(201).json({
       scale_id: result.insertId,
       message: 'Grading scale created.'
+    });
+
+  } catch (error) {
+    if (connection && transactionStarted) {
+      await connection.rollback();
+    }
+
+    next(error);
+
+  } finally {
+    if (connection) {
+      connection.release();
+    }
+  }
+});
+router.put('/grading-scales/:id', auth, async (req, res, next) => {
+  let connection;
+  let transactionStarted = false;
+
+  try {
+    const { scale_name, items } = req.body;
+
+    // Validate scale name and grade entries
+    if (
+      typeof scale_name !== 'string' ||
+      !scale_name.trim() ||
+      scale_name.trim().length > 100 ||
+      !Array.isArray(items) ||
+      items.length === 0
+    ) {
+      return res.status(400).json({
+        message: 'Scale name and at least one grade entry are required.'
+      });
+    }
+
+    // Clean grade entries
+    const cleanItems = items.map(item => ({
+      grade: typeof item.grade === 'string'
+        ? item.grade.trim()
+        : '',
+      grade_point:
+        item.grade_point === null || item.grade_point === ''
+          ? null
+          : Number(item.grade_point)
+    }));
+
+    // Validate grade entries
+    if (cleanItems.some(item =>
+      !item.grade ||
+      item.grade.length > 8 ||
+      (
+        item.grade_point !== null &&
+        (
+          !Number.isFinite(item.grade_point) ||
+          item.grade_point < 0 ||
+          item.grade_point > 4
+        )
+      )
+    )) {
+      return res.status(400).json({
+        message: 'Each grade must have a valid grade point between 0 and 4, or No Points.'
+      });
+    }
+
+    // Prevent duplicate grades
+    const uniqueGrades = cleanItems.map(
+      item => item.grade.toUpperCase()
+    );
+
+    if (new Set(uniqueGrades).size !== uniqueGrades.length) {
+      return res.status(400).json({
+        message: 'Duplicate grades are not allowed.'
+      });
+    }
+
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    transactionStarted = true;
+
+    // Check that the grading scale belongs to this user
+    const [scales] = await connection.execute(
+      `SELECT scale_id
+       FROM grading_scales
+       WHERE scale_id = ? AND user_id = ?
+       FOR UPDATE`,
+      [req.params.id, req.user.userId]
+    );
+
+    if (scales.length === 0) {
+      await connection.rollback();
+      transactionStarted = false;
+
+      return res.status(404).json({
+        message: 'Grading scale not found.'
+      });
+    }
+
+    // Update scale name
+    await connection.execute(
+      `UPDATE grading_scales
+       SET scale_name = ?
+       WHERE scale_id = ? AND user_id = ?`,
+      [scale_name.trim(), req.params.id, req.user.userId]
+    );
+
+    // Replace existing grade entries
+    await connection.execute(
+      'DELETE FROM grade_scale_items WHERE scale_id = ?',
+      [req.params.id]
+    );
+
+    for (const item of cleanItems) {
+      await connection.execute(
+        `INSERT INTO grade_scale_items
+         (scale_id, grade, grade_point)
+         VALUES (?, ?, ?)`,
+        [req.params.id, item.grade, item.grade_point]
+      );
+    }
+
+    await connection.commit();
+    transactionStarted = false;
+
+    res.json({
+      message: 'Grading scale updated successfully.'
     });
 
   } catch (error) {
@@ -399,4 +674,360 @@ router.delete('/subjects/:id',auth,async(req,res,next)=>{try{const [r]=await poo
 router.post('/simulator/gpa',auth,async(req,res,next)=>{try{const {semester_id,grades}=req.body;const [[sem]]=await pool.execute('SELECT scale_id FROM semesters WHERE semester_id=? AND user_id=?',[semester_id,req.user.userId]);if(!sem)return res.status(404).json({message:'Semester not found.'});const [subjects]=await pool.execute('SELECT subject_id,credit_hours,grade_point FROM subjects WHERE semester_id=?',[semester_id]);const map=new Map((grades||[]).map(x=>[Number(x.subject_id),x.grade]));for(const sub of subjects){if(map.has(sub.subject_id)){const [[g]]=await pool.execute('SELECT grade_point FROM grade_scale_items WHERE scale_id=? AND grade=?',[sem.scale_id,map.get(sub.subject_id)]);if(!g)return res.status(400).json({message:'Invalid simulated grade.'});sub.grade_point=g.grade_point;}}res.json(calculateGpa(subjects));}catch(e){next(e);}});
 router.post('/simulator/target-cgpa',auth,async(req,res,next)=>{try{const {target_cgpa,remaining_credits}=req.body;const [semesters]=await pool.execute('SELECT semester_id FROM semesters WHERE user_id=?',[req.user.userId]);let points=0,credits=0;for(const s of semesters){const [subs]=await pool.execute('SELECT credit_hours,grade_point FROM subjects WHERE semester_id=? AND grade_point IS NOT NULL',[s.semester_id]);const calc=calculateGpa(subs);points+=calc.weightedPoints;credits+=calc.credits;}const [[maxRow]]=await pool.execute('SELECT MAX(i.grade_point) AS max_point FROM grading_scales g JOIN grade_scale_items i ON i.scale_id=g.scale_id WHERE g.user_id=?',[req.user.userId]);const maxPoint=Number(maxRow.max_point||4);const result=calculateTarget(points,credits,Number(target_cgpa),Number(remaining_credits));result.currentCgpa=credits?Number((points/credits).toFixed(2)):null;result.completedCredits=credits;result.maxGradePoint=maxPoint;result.maximumPossibleCgpa=credits+Number(remaining_credits)>0?Number(((points+maxPoint*Number(remaining_credits))/(credits+Number(remaining_credits))).toFixed(2)):null;result.achievable=result.requiredGpa<=maxPoint&&result.requiredGpa>=0;res.json(result);}catch(e){res.status(400).json({message:e.message});}});
 router.get('/analytics',auth,async(req,res,next)=>{try{const [sems]=await pool.execute('SELECT semester_id,semester_name,academic_year FROM semesters WHERE user_id=? ORDER BY semester_id',[req.user.userId]);const result=[];let points=0,credits=0;for(const s of sems){const [subs]=await pool.execute('SELECT credit_hours,grade_point FROM subjects WHERE semester_id=?',[s.semester_id]);const g=calculateGpa(subs);points+=g.weightedPoints;credits+=g.credits;result.push({...s,gpa:g.gpa,credits:g.credits,cgpa:credits?Number((points/credits).toFixed(2)):null});}res.json({semesters:result,cgpa:credits?Number((points/credits).toFixed(2)):null,totalCredits:credits});}catch(e){next(e);}});
+// ======================================================
+// ACADEMIC CALENDAR & DEADLINE TRACKER
+// ======================================================
+
+
+// GET: Retrieve academic events with optional filters
+router.get('/academic-events', auth, async (req, res, next) => {
+  try {
+    const {
+      semester_id,
+      subject_id,
+      event_type,
+      status,
+      month,
+      from,
+      to
+    } = req.query;
+
+    const conditions = ['e.user_id = ?'];
+    const params = [req.user.userId];
+
+    if (semester_id) {
+      const id = Number(semester_id);
+
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({
+          message: 'Invalid semester filter.'
+        });
+      }
+
+      conditions.push('e.semester_id = ?');
+      params.push(id);
+    }
+
+    if (subject_id) {
+      const id = Number(subject_id);
+
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({
+          message: 'Invalid subject filter.'
+        });
+      }
+
+      conditions.push('e.subject_id = ?');
+      params.push(id);
+    }
+
+    if (event_type) {
+      if (!EVENT_TYPES.includes(event_type)) {
+        return res.status(400).json({
+          message: 'Invalid event category filter.'
+        });
+      }
+
+      conditions.push('e.event_type = ?');
+      params.push(event_type);
+    }
+
+    if (status) {
+      if (!['Pending', 'Completed', 'Overdue'].includes(status)) {
+        return res.status(400).json({
+          message: 'Invalid event status filter.'
+        });
+      }
+
+      if (status === 'Overdue') {
+        conditions.push(
+          "e.status = 'Pending' AND e.due_date < CURDATE()"
+        );
+      } else if (status === 'Pending') {
+        conditions.push(
+          "e.status = 'Pending' AND e.due_date >= CURDATE()"
+        );
+      } else {
+        conditions.push("e.status = 'Completed'");
+      }
+    }
+
+    if (month) {
+      if (!/^\d{4}-\d{2}$/.test(month)) {
+        return res.status(400).json({
+          message: 'Month must use YYYY-MM format.'
+        });
+      }
+
+      const [year, monthNumber] = month.split('-').map(Number);
+
+      if (monthNumber < 1 || monthNumber > 12) {
+        return res.status(400).json({
+          message: 'Invalid month.'
+        });
+      }
+
+      const lastDay = new Date(
+        Date.UTC(year, monthNumber, 0)
+      ).getUTCDate();
+
+      const startDate = `${month}-01`;
+      const endDate = `${month}-${String(lastDay).padStart(2, '0')}`;
+
+      conditions.push('e.due_date BETWEEN ? AND ?');
+      params.push(startDate, endDate);
+    }
+
+    if (from || to) {
+      if (
+        (from && !isValidEventDate(from)) ||
+        (to && !isValidEventDate(to))
+      ) {
+        return res.status(400).json({
+          message: 'Invalid date range.'
+        });
+      }
+
+      if (from && to && from > to) {
+        return res.status(400).json({
+          message: 'Start date cannot be after end date.'
+        });
+      }
+
+      if (from) {
+        conditions.push('e.due_date >= ?');
+        params.push(from);
+      }
+
+      if (to) {
+        conditions.push('e.due_date <= ?');
+        params.push(to);
+      }
+    }
+
+    const sql = `
+      SELECT
+        e.event_id,
+        e.user_id,
+        e.semester_id,
+        e.subject_id,
+        e.title,
+        e.description,
+        e.event_type,
+        e.due_date,
+        e.priority,
+
+        CASE
+          WHEN e.status = 'Pending'
+            AND e.due_date < CURDATE()
+          THEN 'Overdue'
+          ELSE e.status
+        END AS status,
+
+        e.status AS completion_status,
+
+        e.created_at,
+        e.updated_at,
+
+        s.semester_name,
+        s.academic_year,
+
+        sub.subject_name,
+        sub.subject_code
+
+      FROM academic_events e
+
+      INNER JOIN semesters s
+        ON s.semester_id = e.semester_id
+
+      LEFT JOIN subjects sub
+        ON sub.subject_id = e.subject_id
+
+      WHERE ${conditions.join(' AND ')}
+
+      ORDER BY
+        e.due_date ASC,
+        FIELD(e.priority, 'High', 'Medium', 'Low'),
+        e.event_id DESC
+    `;
+
+    const [events] = await pool.execute(sql, params);
+
+    res.json(events);
+
+  } catch (error) {
+    next(error);
+  }
+});
+
+
+// POST: Create a new academic event
+router.post('/academic-events', auth, async (req, res, next) => {
+  try {
+    const validation = validateEventBody(req.body);
+
+    if (validation.error) {
+      return res.status(400).json({
+        message: validation.error
+      });
+    }
+
+    const event = validation.data;
+
+    const relationError = await validateEventRelations(
+      pool,
+      req.user.userId,
+      event.semester_id,
+      event.subject_id
+    );
+
+    if (relationError) {
+      return res.status(400).json({
+        message: relationError
+      });
+    }
+
+    const [result] = await pool.execute(
+      `INSERT INTO academic_events (
+        user_id,
+        semester_id,
+        subject_id,
+        title,
+        description,
+        event_type,
+        due_date,
+        priority,
+        status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        req.user.userId,
+        event.semester_id,
+        event.subject_id,
+        event.title,
+        event.description,
+        event.event_type,
+        event.due_date,
+        event.priority,
+        event.status
+      ]
+    );
+
+    res.status(201).json({
+      message: 'Academic event created successfully.',
+      event_id: result.insertId
+    });
+
+  } catch (error) {
+    next(error);
+  }
+});
+
+
+// PUT: Update an academic event
+router.put('/academic-events/:id', auth, async (req, res, next) => {
+  try {
+    const eventId = Number(req.params.id);
+
+    if (!Number.isInteger(eventId) || eventId <= 0) {
+      return res.status(400).json({
+        message: 'Invalid event ID.'
+      });
+    }
+
+    const validation = validateEventBody(req.body);
+
+    if (validation.error) {
+      return res.status(400).json({
+        message: validation.error
+      });
+    }
+
+    const event = validation.data;
+
+    const relationError = await validateEventRelations(
+      pool,
+      req.user.userId,
+      event.semester_id,
+      event.subject_id
+    );
+
+    if (relationError) {
+      return res.status(400).json({
+        message: relationError
+      });
+    }
+
+    const [result] = await pool.execute(
+      `UPDATE academic_events
+       SET
+         semester_id = ?,
+         subject_id = ?,
+         title = ?,
+         description = ?,
+         event_type = ?,
+         due_date = ?,
+         priority = ?,
+         status = ?
+       WHERE event_id = ? AND user_id = ?`,
+      [
+        event.semester_id,
+        event.subject_id,
+        event.title,
+        event.description,
+        event.event_type,
+        event.due_date,
+        event.priority,
+        event.status,
+        eventId,
+        req.user.userId
+      ]
+    );
+
+    if (!result.affectedRows) {
+      return res.status(404).json({
+        message: 'Academic event not found.'
+      });
+    }
+
+    res.json({
+      message: 'Academic event updated successfully.'
+    });
+
+  } catch (error) {
+    next(error);
+  }
+});
+
+
+// DELETE: Delete an academic event
+router.delete('/academic-events/:id', auth, async (req, res, next) => {
+  try {
+    const eventId = Number(req.params.id);
+
+    if (!Number.isInteger(eventId) || eventId <= 0) {
+      return res.status(400).json({
+        message: 'Invalid event ID.'
+      });
+    }
+
+    const [result] = await pool.execute(
+      `DELETE FROM academic_events
+       WHERE event_id = ? AND user_id = ?`,
+      [eventId, req.user.userId]
+    );
+
+    if (!result.affectedRows) {
+      return res.status(404).json({
+        message: 'Academic event not found.'
+      });
+    }
+
+    res.json({
+      message: 'Academic event deleted successfully.'
+    });
+
+  } catch (error) {
+    next(error);
+  }
+});
 export default router;

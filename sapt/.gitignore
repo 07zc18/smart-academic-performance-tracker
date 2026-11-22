@@ -3,3 +3,4 @@ node_modules/
 .DS_Store
 dist/
 .expo/
+private_uploads/

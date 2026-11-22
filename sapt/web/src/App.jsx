@@ -19,7 +19,16 @@ import {
   ArrowUpRight,
   Layers,
   FileText,
-  RefreshCw
+  RefreshCw,
+  FolderOpen,
+  Search,
+  CheckCircle2,
+  Clock3,
+  CloudUpload,
+  CalendarDays,
+  FileArchive,
+  FileImage,
+  FileSpreadsheet
 } from 'lucide-react';
 import {
   CartesianGrid,
@@ -34,23 +43,250 @@ import {
 } from 'recharts';
 import { jsPDF } from 'jspdf';
 const fmt=n=>n==null?'—':Number(n).toFixed(2);
-function App(){const[user,setUser]=useState(null),[page,setPage]=useState('Dashboard'),[semesters,setSemesters]=useState([]),[scales,setScales]=useState([]),[analytics,setAnalytics]=useState({semesters:[],cgpa:null,totalCredits:0}),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');const[mobileNav,setMobileNav]=useState(false);
-const refresh=async()=>{const [s,g,a]=await Promise.all([api('/semesters'),api('/grading-scales'),api('/analytics')]);setSemesters(s);setScales(g);setAnalytics(a)};
-useEffect(()=>{if(token())api('/auth/me').then(x=>{setUser(x.user);return refresh()}).catch(()=>localStorage.removeItem('sapt_token'));},[]);
-const act=async fn=>{try{setBusy(true);setNotice('');await fn();setNotice('Saved successfully.');await refresh()}catch(e){setNotice(e.message)}finally{setBusy(false)}};
-const logout=()=>{localStorage.removeItem('sapt_token');setUser(null);setSemesters([]);setPage('Dashboard')};
-if(!user)return <Auth onLogin={u=>{setUser(u);refresh().catch(e=>setNotice(e.message))}}/>;
-const nav=[['Dashboard',House],['Semesters',BookOpen],['GPA Tools',Calculator],['Analytics',ChartNoAxesCombined],['Grading Scales',Settings],['Reports',FileText],['Profile',UserRound]];
-return <div className="app-shell"><aside className={`sidebar ${mobileNav?'open':''}`}><div className="brand"><div className="brand-mark"><GraduationCap/></div><div><b>SAPT</b><small>Academic Tracker</small></div><button className="close-nav" onClick={()=>setMobileNav(false)}><X/></button></div><div className="nav-label">WORKSPACE</div>{nav.map(([n,I])=><button key={n} className={`nav-item ${page===n?'active':''}`} onClick={()=>{setPage(n);setMobileNav(false)}}><I size={18}/>{n}{n==='GPA Tools'&&<span className="nav-dot"/>}</button>)}<div className="sidebar-bottom"><div className="mini-profile"><div className="avatar">{user.name?.[0]?.toUpperCase()}</div><div className="profile-copy"><b>{user.name}</b><small>Student account</small></div><button title="Log out" onClick={logout}><LogOut size={17}/></button></div></div></aside>{mobileNav&&<div className="scrim" onClick={()=>setMobileNav(false)}/>}
-<main className="main"><header className="topbar"><button className="menu-btn" onClick={()=>setMobileNav(true)}><Menu/></button><div><span className="crumb">Workspace /</span> <b>{page}</b></div><div className="top-right"><span className="online-dot"/> <span>Personal workspace</span><div className="avatar small">{user.name?.[0]?.toUpperCase()}</div></div></header><div className="content">{notice&&<div className="notice" onClick={()=>setNotice('')}>{notice}<button>×</button></div>}
-{page==='Dashboard'&&<Dashboard user={user} analytics={analytics} semesters={semesters} setPage={setPage}/>}
-{page==='Semesters'&&<Semesters semesters={semesters} scales={scales} act={act}/>}
-{page==='GPA Tools'&&<Tools semesters={semesters} act={act}/>}
-{page==='Analytics'&&<Analytics analytics={analytics} semesters={semesters}/>}
-{page==='Grading Scales'&&<Scales scales={scales} act={act}/>}
-{page==='Reports'&&<Reports analytics={analytics} semesters={semesters}/>}
-{page==='Profile'&&<Profile user={user} act={act} setUser={setUser}/>}
-</div></main></div>}
+function App() {
+  const [user, setUser] = useState(null);
+  const [page, setPage] = useState('Dashboard');
+  const [semesters, setSemesters] = useState([]);
+  const [scales, setScales] = useState([]);
+  const [analytics, setAnalytics] = useState({
+    semesters: [],
+    cgpa: null,
+    totalCredits: 0
+  });
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [mobileNav, setMobileNav] = useState(false);
+
+  const refresh = async () => {
+    const [s, g, a] = await Promise.all([
+      api('/semesters'),
+      api('/grading-scales'),
+      api('/analytics')
+    ]);
+
+    setSemesters(s);
+    setScales(g);
+    setAnalytics(a);
+  };
+
+  useEffect(() => {
+    if (token()) {
+      api('/auth/me')
+        .then(x => {
+          setUser(x.user);
+          return refresh();
+        })
+        .catch(() => localStorage.removeItem('sapt_token'));
+    }
+  }, []);
+
+  const act = async fn => {
+    try {
+      setBusy(true);
+      setNotice('');
+
+      await fn();
+
+      setNotice('Saved successfully.');
+      await refresh();
+    } catch (e) {
+      setNotice(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const logout = () => {
+    localStorage.removeItem('sapt_token');
+    setUser(null);
+    setSemesters([]);
+    setPage('Dashboard');
+  };
+
+  if (!user) {
+    return (
+      <Auth
+        onLogin={u => {
+          setUser(u);
+          refresh().catch(e => setNotice(e.message));
+        }}
+      />
+    );
+  }
+
+  const nav = [
+    ['Dashboard', House],
+    ['Semesters', BookOpen],
+    ['Academic Work', FolderOpen],
+    ['GPA Tools', Calculator],
+    ['Analytics', ChartNoAxesCombined],
+    ['Reports', FileText],
+    ['Profile', UserRound]
+  ];
+
+  return (
+    <div className="app-shell">
+      <aside className={`sidebar ${mobileNav ? 'open' : ''}`}>
+        <div className="brand">
+          <div className="brand-mark">
+            <GraduationCap />
+          </div>
+
+          <div>
+            <b>SAPT</b>
+            <small>Academic Tracker</small>
+          </div>
+
+          <button
+            className="close-nav"
+            onClick={() => setMobileNav(false)}
+          >
+            <X />
+          </button>
+        </div>
+
+        <div className="nav-label">WORKSPACE</div>
+
+        {nav.map(([n, I]) => (
+          <button
+            key={n}
+            className={`nav-item ${page === n ? 'active' : ''}`}
+            onClick={() => {
+              setPage(n);
+              setMobileNav(false);
+            }}
+          >
+            <I size={18} />
+            {n}
+            {n === 'GPA Tools' && <span className="nav-dot" />}
+          </button>
+        ))}
+
+        <div className="sidebar-bottom">
+          <div className="mini-profile">
+            <div className="avatar">
+              {user.name?.[0]?.toUpperCase()}
+            </div>
+
+            <div className="profile-copy">
+              <b>{user.name}</b>
+              <small>Student account</small>
+            </div>
+
+            <button title="Log out" onClick={logout}>
+              <LogOut size={17} />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {mobileNav && (
+        <div
+          className="scrim"
+          onClick={() => setMobileNav(false)}
+        />
+      )}
+
+      <main className="main">
+        <header className="topbar">
+          <button
+            className="menu-btn"
+            onClick={() => setMobileNav(true)}
+          >
+            <Menu />
+          </button>
+
+          <div>
+            <span className="crumb">Workspace /</span>
+            {' '}
+            <b>{page}</b>
+          </div>
+
+          <div className="top-right">
+            <span className="online-dot" />
+            <span>Personal workspace</span>
+
+            <div className="avatar small">
+              {user.name?.[0]?.toUpperCase()}
+            </div>
+          </div>
+        </header>
+
+        <div className="content">
+          {notice && (
+            <div className="notice" onClick={() => setNotice('')}>
+              {notice}
+              <button>×</button>
+            </div>
+          )}
+
+          {page === 'Dashboard' && (
+            <Dashboard
+              user={user}
+              analytics={analytics}
+              semesters={semesters}
+              setPage={setPage}
+            />
+          )}
+
+          {page === 'Semesters' && (
+            <Semesters
+              semesters={semesters}
+              scales={scales}
+              act={act}
+            />
+          )}
+
+          {page === 'Academic Work' && (
+            <AcademicWork
+              semesters={semesters}
+              act={act}
+            />
+          )}
+
+          
+          {page === 'GPA Tools' && (
+            <Tools
+              semesters={semesters}
+              scales={scales}
+              act={act}
+            />
+          )}
+
+
+          {page === 'Analytics' && (
+            <Analytics
+              analytics={analytics}
+              semesters={semesters}
+            />
+          )}
+
+          {page === 'Grading Scales' && (
+            <Scales
+              scales={scales}
+              act={act}
+            />
+          )}
+
+          {page === 'Reports' && (
+            <Reports
+              analytics={analytics}
+              semesters={semesters}
+            />
+          )}
+
+          {page === 'Profile' && (
+            <Profile
+              user={user}
+              act={act}
+              setUser={setUser}
+            />
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
 function Auth({onLogin}){const[mode,setMode]=useState('login'),[name,setName]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(false);const submit=async e=>{e.preventDefault();setLoading(true);setError('');try{const d=await api(`/auth/${mode}`,{method:'POST',body:JSON.stringify({name,email,password})});localStorage.setItem('sapt_token',d.token);onLogin(d.user)}catch(e){setError(e.message)}finally{setLoading(false)}};return <div className="auth-wrap"><div className="auth-card"><div className="auth-brand"><div className="brand-mark"><GraduationCap/></div><div><b>SAPT</b><small>Academic Performance Tracker</small></div></div><div className="auth-intro"><span className="eyebrow">YOUR ACADEMIC COMPANION</span><h1>{mode==='login'?'Welcome back.':'Create your account.'}</h1><p>{mode==='login'?'Sign in to continue tracking your academic progress.':'Set up your personal academic workspace in minutes.'}</p></div><form onSubmit={submit} className="form-stack">{mode==='register'&&<Field label="Full name"><input required value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Alex Tan"/></Field>}<Field label="Email address"><input required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></Field><Field label="Password"><input required minLength="8" type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 8 characters"/></Field>{error&&<div className="error">{error}</div>}<button className="primary full" disabled={loading}>{loading?'Please wait…':mode==='login'?'Sign in':'Create account'}</button></form><div className="auth-switch">{mode==='login'?"Don't have an account?":"Already have an account?"} <button onClick={()=>{setMode(mode==='login'?'register':'login');setError('')}}>{mode==='login'?'Create one':'Sign in'}</button></div><p className="auth-foot">Your academic records are private to your account.</p></div></div>}
 function Field({label,children}){return <label className="field"><span>{label}</span>{children}</label>}
 function Dashboard({user,analytics,semesters,setPage}){const recent=semesters.slice(-3).reverse();return <><div className="welcome-row"><div><span className="eyebrow">YOUR OVERVIEW</span><h1>Good to see you, {user.name?.split(' ')[0]} <span>✦</span></h1><p>Here’s a snapshot of your academic progress.</p></div><button className="primary" onClick={()=>setPage('Semesters')}><Plus size={17}/> Add semester</button></div><div className="stats-grid"><Stat icon={GraduationCap} label="Cumulative CGPA" value={fmt(analytics.cgpa)} sub="Across all recorded semesters" tone="violet"/><Stat icon={BookOpen} label="Semesters recorded" value={semesters.length} sub="Your academic timeline" tone="blue"/><Stat icon={Layers} label="Credits completed" value={analytics.totalCredits} sub="Credits with recorded grades" tone="green"/><Stat icon={Target} label="Latest semester GPA" value={fmt(semesters.length?semesters[semesters.length-1].gpa:null)} sub="Based on graded subjects" tone="orange"/></div><div className="dashboard-grid"><section className="panel chart-panel"><div className="panel-head"><div><h3>Academic progress</h3><p>Your GPA and CGPA over time</p></div><button className="text-btn" onClick={()=>setPage('Analytics')}>View analytics <ArrowUpRight size={15}/></button></div>{analytics.semesters.length?<div className="chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={analytics.semesters}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#edf0f5"/><XAxis dataKey="semester_name" tick={{fontSize:11,fill:'#8b94a7'}}/><YAxis domain={[0,4]} tick={{fontSize:11,fill:'#8b94a7'}}/><Tooltip/><Line type="monotone" dataKey="gpa" name="Semester GPA" stroke="#6475e8" strokeWidth={3} dot={{r:4}}/><Line type="monotone" dataKey="cgpa" name="CGPA" stroke="#18a78b" strokeWidth={3} dot={{r:4}}/></LineChart></ResponsiveContainer></div>:<Empty title="Your progress chart will appear here" text="Add your first semester and subjects to start tracking your results." action={()=>setPage('Semesters')}/>}</section><section className="panel quick-panel"><div className="panel-head"><div><h3>Academic tools</h3><p>Plan your next step</p></div></div><Quick icon={Calculator} title="What-if GPA simulator" text="Explore how different grades affect your GPA." onClick={()=>setPage('GPA Tools')}/><Quick icon={Target} title="Target CGPA calculator" text="Find the GPA you need to reach your goal." onClick={()=>setPage('GPA Tools')}/><Quick icon={ChartNoAxesCombined} title="Performance analytics" text="Review your academic trends." onClick={()=>setPage('Analytics')}/></section></div><section className="panel recent-panel"><div className="panel-head"><div><h3>Recent semesters</h3><p>Your latest academic records</p></div><button className="text-btn" onClick={()=>setPage('Semesters')}>All semesters <ArrowUpRight size={15}/></button></div>{recent.length?<div className="table-wrap"><table><thead><tr><th>SEMESTER</th><th>ACADEMIC YEAR</th><th>SUBJECTS</th><th>CREDITS</th><th>GPA</th></tr></thead><tbody>{recent.map(s=><tr key={s.semester_id}><td><b>{s.semester_name}</b></td><td>{s.academic_year}</td><td>{s.subjects?.length||0}</td><td>{s.credits}</td><td><span className="gpa-pill">{fmt(s.gpa)}</span></td></tr>)}</tbody></table></div>:<Empty title="No semesters yet" text="Create a semester to start recording your subjects and grades." action={()=>setPage('Semesters')}/>}</section></>}
@@ -494,8 +730,255 @@ function SubjectForm({semester,subject,onSave,onCancel}) {
   );
 }
 function AddSubject({semester,act}){const[open,setOpen]=useState(false),[code,setCode]=useState(''),[name,setName]=useState(''),[credits,setCredits]=useState('3'),[grade,setGrade]=useState('');const grades=semester.scale_items?.map(x=>x.grade)||['A','A-','B+','B','B-','C+','C','D','F'];const submit=e=>{e.preventDefault();act(async()=>{await api(`/semesters/${semester.semester_id}/subjects`,{method:'POST',body:JSON.stringify({subject_code:code,subject_name:name,credit_hours:Number(credits),grade})});setName('');setCode('');setGrade('');setOpen(false)})};return <>{open?<form className="subject-form" onSubmit={submit}><Field label="Subject name"><input required value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Database Systems"/></Field><Field label="Subject code"><input value={code} onChange={e=>setCode(e.target.value)} placeholder="e.g. XDCS2054N"/></Field><Field label="Credit hours"><input required type="number" min="0.5" step="0.5" value={credits} onChange={e=>setCredits(e.target.value)}/></Field><Field label="Grade"><select value={grade} onChange={e=>setGrade(e.target.value)}><option value="">Not graded yet</option>{grades.map(g=><option key={g}>{g}</option>)}</select></Field><button className="primary">Save subject</button><button type="button" className="secondary" onClick={()=>setOpen(false)}>Cancel</button></form>:<button className="add-subject" onClick={()=>setOpen(true)}><Plus size={16}/> Add subject to {semester.semester_name}</button>}</>}
-function Tools({semesters,act}){const[semester,setSemester]=useState('');const[selected,setSelected]=useState({});const[target,setTarget]=useState('3.50'),[remaining,setRemaining]=useState('30'),[sim,setSim]=useState(null),[goal,setGoal]=useState(null);useEffect(()=>{if(semesters.length&&!semester)setSemester(String(semesters[0].semester_id))},[semesters]);const current=semesters.find(s=>String(s.semester_id)===semester);const simulate=()=>act(async()=>{const grades=Object.entries(selected).map(([subject_id,grade])=>({subject_id:Number(subject_id),grade}));const r=await api('/simulator/gpa',{method:'POST',body:JSON.stringify({semester_id:Number(semester),grades})});setSim(r)});const calcGoal=()=>act(async()=>{const r=await api('/simulator/target-cgpa',{method:'POST',body:JSON.stringify({target_cgpa:Number(target),remaining_credits:Number(remaining)})});setGoal(r)});return <><PageTitle eyebrow="ACADEMIC PLANNING" title="GPA tools" text="Explore possible outcomes and plan your academic goals."/><div className="tool-grid"><section className="panel tool-card"><div className="tool-heading"><div className="tool-icon violet"><Calculator/></div><div><h3>What-if GPA simulator</h3><p>Try different grades without changing your saved results.</p></div></div>{semesters.length?<><Field label="Choose semester"><select value={semester} onChange={e=>{setSemester(e.target.value);setSim(null);setSelected({})}}>{semesters.map(s=><option key={s.semester_id} value={s.semester_id}>{s.semester_name} · {s.academic_year}</option>)}</select></Field>{current?.subjects?.length?<div className="sim-subjects">{current.subjects.map(s=><div className="sim-row" key={s.subject_id}><div><b>{s.subject_name}</b><small>{s.credit_hours} credits · current: {s.grade||'Not graded'}</small></div><select value={selected[s.subject_id]??s.grade??''} onChange={e=>setSelected({...selected,[s.subject_id]:e.target.value})}><option value="">No grade</option>{(current.scale_items||['A','A-','B+','B','B-','C+','C','D','F'].map(grade=>({grade}))).map(x=><option key={x.grade}>{x.grade}</option>)}</select></div>)}</div>:<p className="muted">Add subjects to this semester first.</p>}<button className="primary full" onClick={simulate} disabled={!current?.subjects?.length}>Calculate simulated GPA</button>{sim&&<div className="result-box"><span>SIMULATED GPA</span><strong>{fmt(sim.gpa)}</strong><small>{sim.credits} graded credits · {sim.weightedPoints} weighted points</small></div>}</>:<Empty title="Add a semester first" text="The simulator needs subjects and credit hours to calculate a result."/>}</section>
-<section className="panel tool-card"><div className="tool-heading"><div className="tool-icon green"><Target/></div><div><h3>Target CGPA calculator</h3><p>Find the average GPA needed to reach your desired CGPA.</p></div></div><div className="form-stack"><Field label="Desired CGPA"><input type="number" min="0" max="4" step="0.01" value={target} onChange={e=>setTarget(e.target.value)}/></Field><Field label="Remaining credit hours"><input type="number" min="0.5" step="0.5" value={remaining} onChange={e=>setRemaining(e.target.value)}/></Field><button className="primary full" onClick={calcGoal}>Calculate required GPA</button></div>{goal&&<div className={`result-box ${goal.achievable?'':'warning'}`}><span>REQUIRED FUTURE GPA</span><strong>{fmt(goal.requiredGpa)}</strong><b>{goal.achievable?'Target is achievable':'Target is not achievable'}</b><small>Current CGPA: {fmt(goal.currentCgpa)} · Completed credits: {goal.completedCredits}</small><small>Maximum possible final CGPA: {fmt(goal.maximumPossibleCgpa)}</small></div>}</section></div></>}
+function Tools({ semesters, scales, act }) {
+  const [semester, setSemester] = useState('');
+  const [selected, setSelected] = useState({});
+  const [target, setTarget] = useState('3.50');
+  const [remaining, setRemaining] = useState('30');
+  const [sim, setSim] = useState(null);
+  const [goal, setGoal] = useState(null);
+
+  useEffect(() => {
+    if (semesters.length && !semester) {
+      setSemester(String(semesters[0].semester_id));
+    }
+  }, [semesters]);
+
+  const current = semesters.find(
+    s => String(s.semester_id) === semester
+  );
+
+  const simulate = () =>
+    act(async () => {
+      const grades = Object.entries(selected).map(
+        ([subject_id, grade]) => ({
+          subject_id: Number(subject_id),
+          grade
+        })
+      );
+
+      const r = await api('/simulator/gpa', {
+        method: 'POST',
+        body: JSON.stringify({
+          semester_id: Number(semester),
+          grades
+        })
+      });
+
+      setSim(r);
+    });
+
+  const calcGoal = () =>
+    act(async () => {
+      const r = await api('/simulator/target-cgpa', {
+        method: 'POST',
+        body: JSON.stringify({
+          target_cgpa: Number(target),
+          remaining_credits: Number(remaining)
+        })
+      });
+
+      setGoal(r);
+    });
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="ACADEMIC PLANNING"
+        title="GPA tools"
+        text="Explore possible outcomes and plan your academic goals."
+      />
+
+      <div className="tool-grid">
+        {/* WHAT-IF GPA SIMULATOR */}
+        <section className="panel tool-card">
+          <div className="tool-heading">
+            <div className="tool-icon violet">
+              <Calculator />
+            </div>
+
+            <div>
+              <h3>What-if GPA simulator</h3>
+              <p>
+                Try different grades without changing your saved results.
+              </p>
+            </div>
+          </div>
+
+          {semesters.length ? (
+            <>
+              <Field label="Choose semester">
+                <select
+                  value={semester}
+                  onChange={e => {
+                    setSemester(e.target.value);
+                    setSim(null);
+                    setSelected({});
+                  }}
+                >
+                  {semesters.map(s => (
+                    <option
+                      key={s.semester_id}
+                      value={s.semester_id}
+                    >
+                      {s.semester_name} · {s.academic_year}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+
+              {current?.subjects?.length ? (
+                <div className="sim-subjects">
+                  {current.subjects.map(s => (
+                    <div className="sim-row" key={s.subject_id}>
+                      <div>
+                        <b>{s.subject_name}</b>
+                        <small>
+                          {s.credit_hours} credits · current:{' '}
+                          {s.grade || 'Not graded'}
+                        </small>
+                      </div>
+
+                      <select
+                        value={
+                          selected[s.subject_id] ?? s.grade ?? ''
+                        }
+                        onChange={e =>
+                          setSelected({
+                            ...selected,
+                            [s.subject_id]: e.target.value
+                          })
+                        }
+                      >
+                        <option value="">No grade</option>
+
+                        {(
+                          current.scale_items ||
+                          ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D', 'F']
+                            .map(grade => ({ grade }))
+                        ).map(x => (
+                          <option key={x.grade}>
+                            {x.grade}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted">
+                  Add subjects to this semester first.
+                </p>
+              )}
+
+              <button
+                className="primary full"
+                onClick={simulate}
+                disabled={!current?.subjects?.length}
+              >
+                Calculate simulated GPA
+              </button>
+
+              {sim && (
+                <div className="result-box">
+                  <span>SIMULATED GPA</span>
+                  <strong>{fmt(sim.gpa)}</strong>
+                  <small>
+                    {sim.credits} graded credits · {sim.weightedPoints}{' '}
+                    weighted points
+                  </small>
+                </div>
+              )}
+            </>
+          ) : (
+            <Empty
+              title="Add a semester first"
+              text="The simulator needs subjects and credit hours to calculate a result."
+            />
+          )}
+        </section>
+
+        {/* TARGET CGPA CALCULATOR */}
+        <section className="panel tool-card">
+          <div className="tool-heading">
+            <div className="tool-icon green">
+              <Target />
+            </div>
+
+            <div>
+              <h3>Target CGPA calculator</h3>
+              <p>
+                Find the average GPA needed to reach your desired CGPA.
+              </p>
+            </div>
+          </div>
+
+          <div className="form-stack">
+            <Field label="Desired CGPA">
+              <input
+                type="number"
+                min="0"
+                max="4"
+                step="0.01"
+                value={target}
+                onChange={e => setTarget(e.target.value)}
+              />
+            </Field>
+
+            <Field label="Remaining credit hours">
+              <input
+                type="number"
+                min="0.5"
+                step="0.5"
+                value={remaining}
+                onChange={e => setRemaining(e.target.value)}
+              />
+            </Field>
+
+            <button
+              className="primary full"
+              onClick={calcGoal}
+            >
+              Calculate required GPA
+            </button>
+          </div>
+
+          {goal && (
+            <div
+              className={`result-box ${
+                goal.achievable ? '' : 'warning'
+              }`}
+            >
+              <span>REQUIRED FUTURE GPA</span>
+              <strong>{fmt(goal.requiredGpa)}</strong>
+
+              <b>
+                {goal.achievable
+                  ? 'Target is achievable'
+                  : 'Target is not achievable'}
+              </b>
+
+              <small>
+                Current CGPA: {fmt(goal.currentCgpa)} · Completed credits:{' '}
+                {goal.completedCredits}
+              </small>
+
+              <small>
+                Maximum possible final CGPA:{' '}
+                {fmt(goal.maximumPossibleCgpa)}
+              </small>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* GRADING SCALE MANAGEMENT */}
+      <div className="grading-scale-section">
+        <Scales scales={scales} act={act} />
+      </div>
+    </>
+  );
+}
 function Analytics({analytics,semesters}) {
   const data = analytics.semesters;
 
@@ -1010,6 +1493,772 @@ function Scales({ scales, act }) {
         saved grade-point values.
       </p>
     </>
+  );
+}
+function AcademicWork({ semesters, act }) {
+  const [files, setFiles] = useState([]);
+  const [uploadSemester, setUploadSemester] = useState('');
+  const [filterSemester, setFilterSemester] = useState('');
+  const [status, setStatus] = useState('');
+  const [category, setCategory] = useState('');
+  const [search, setSearch] = useState('');
+
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [workCategory, setWorkCategory] = useState('Assignment');
+  const [workStatus, setWorkStatus] = useState('In Progress');
+  const [dueDate, setDueDate] = useState('');
+  const [file, setFile] = useState(null);
+  const [fileInputKey, setFileInputKey] = useState(0);
+  const [editing, setEditing] = useState(null);
+  const [dragging, setDragging] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!uploadSemester && semesters.length) {
+      setUploadSemester(String(semesters[0].semester_id));
+    }
+  }, [semesters, uploadSemester]);
+
+  const loadFiles = async () => {
+    try {
+      setLoading(true);
+      const result = await api('/academic-files');
+      setFiles(result);
+    } catch (error) {
+      console.error('Could not load academic files:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadFiles();
+  }, []);
+
+  const bytes = value => {
+    if (!value) return '0 B';
+
+    const units = ['B', 'KB', 'MB', 'GB'];
+    let size = Number(value);
+    let index = 0;
+
+    while (size >= 1024 && index < units.length - 1) {
+      size /= 1024;
+      index++;
+    }
+
+    return `${size.toFixed(1)} ${units[index]}`;
+  };
+
+  const getSemesterName = id => {
+    const semester = semesters.find(
+      s => Number(s.semester_id) === Number(id)
+    );
+
+    return semester
+      ? `${semester.semester_name} · ${semester.academic_year}`
+      : 'Semester';
+  };
+
+  const getFileIcon = filename => {
+    const extension = filename?.split('.').pop()?.toLowerCase();
+
+    if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension)) {
+      return FileImage;
+    }
+
+    if (['xls', 'xlsx', 'csv'].includes(extension)) {
+      return FileSpreadsheet;
+    }
+
+    if (['zip', 'rar', '7z'].includes(extension)) {
+      return FileArchive;
+    }
+
+    return FileText;
+  };
+
+  const chooseFile = selectedFile => {
+    if (selectedFile) {
+      setFile(selectedFile);
+    }
+  };
+
+  const upload = e => {
+    e.preventDefault();
+
+    if (!file) {
+      alert('Please choose a file first.');
+      return;
+    }
+
+    if (!uploadSemester) {
+      alert('Please select a semester.');
+      return;
+    }
+
+    if (!title.trim()) {
+      alert('Please enter a work title.');
+      return;
+    }
+
+    act(async () => {
+      const data = new FormData();
+
+      data.append('file', file);
+      data.append('semester_id', uploadSemester);
+      data.append('title', title.trim());
+      data.append('description', description);
+      data.append('category', workCategory);
+      data.append('status', workStatus);
+
+      if (dueDate) {
+        data.append('due_date', dueDate);
+      }
+
+      await api('/academic-files', {
+        method: 'POST',
+        body: data
+      });
+
+      setTitle('');
+      setDescription('');
+      setDueDate('');
+      setFile(null);
+      setWorkCategory('Assignment');
+      setWorkStatus('In Progress');
+      setFileInputKey(key => key + 1);
+
+      await loadFiles();
+    });
+  };
+
+  const update = (item, values) => {
+    act(async () => {
+      await api(`/academic-files/${item.file_id}`, {
+        method: 'PUT',
+        body: JSON.stringify(values)
+      });
+
+      setEditing(null);
+      await loadFiles();
+    });
+  };
+
+  const remove = item => {
+    if (!window.confirm(
+      `Delete "${item.title}" and its uploaded file?`
+    )) return;
+
+    act(async () => {
+      await api(`/academic-files/${item.file_id}`, {
+        method: 'DELETE'
+      });
+
+      await loadFiles();
+    });
+  };
+
+  const download = async item => {
+    try {
+      const base = (
+        import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+      ).replace(/\/$/, '');
+
+      const response = await fetch(
+        `${base}/academic-files/${item.file_id}/download`,
+        {
+          headers: {
+            Authorization: `Bearer ${token()}`
+          }
+        }
+      );
+
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.message || 'Download failed.');
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+
+      link.href = url;
+      link.download = item.file_name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      window.URL.revokeObjectURL(url);
+    } catch (error) {
+      alert(error.message || 'Could not download this file.');
+    }
+  };
+
+  const filtered = files.filter(item => {
+    const matchesSearch =
+      `${item.title} ${item.file_name} ${item.description || ''}`
+        .toLowerCase()
+        .includes(search.toLowerCase());
+
+    const matchesSemester =
+      !filterSemester ||
+      String(item.semester_id) === filterSemester;
+
+    const matchesStatus =
+      !status || item.status === status;
+
+    const matchesCategory =
+      !category || item.category === category;
+
+    return (
+      matchesSearch &&
+      matchesSemester &&
+      matchesStatus &&
+      matchesCategory
+    );
+  });
+
+  const totalFiles = files.length;
+  const inProgress = files.filter(
+    item => item.status === 'In Progress'
+  ).length;
+  const completed = files.filter(
+    item => item.status === 'Completed'
+  ).length;
+  const assignments = files.filter(
+    item => item.category === 'Assignment'
+  ).length;
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="YOUR STUDY WORKSPACE"
+        title="Academic Work"
+        text="Organise your assignments, projects, notes and learning materials in one place."
+      />
+
+      {/* Overview cards */}
+      <div className="academic-overview">
+        <div className="academic-stat-card">
+          <div className="academic-stat-icon purple">
+            <FolderOpen size={20} />
+          </div>
+          <div>
+            <span>Total files</span>
+            <strong>{totalFiles}</strong>
+            <small>Stored documents</small>
+          </div>
+        </div>
+
+        <div className="academic-stat-card">
+          <div className="academic-stat-icon orange">
+            <Clock3 size={20} />
+          </div>
+          <div>
+            <span>In progress</span>
+            <strong>{inProgress}</strong>
+            <small>Work to complete</small>
+          </div>
+        </div>
+
+        <div className="academic-stat-card">
+          <div className="academic-stat-icon green">
+            <CheckCircle2 size={20} />
+          </div>
+          <div>
+            <span>Completed</span>
+            <strong>{completed}</strong>
+            <small>Finished work</small>
+          </div>
+        </div>
+
+        <div className="academic-stat-card">
+          <div className="academic-stat-icon blue">
+            <BookOpen size={20} />
+          </div>
+          <div>
+            <span>Assignments</span>
+            <strong>{assignments}</strong>
+            <small>Assignment files</small>
+          </div>
+        </div>
+      </div>
+
+      {/* Upload section */}
+      <section className="panel academic-upload-panel">
+        <div className="academic-section-heading">
+          <div>
+            <span className="eyebrow">ADD NEW DOCUMENT</span>
+            <h3>Upload academic work</h3>
+            <p>Save your academic documents and keep them organised.</p>
+          </div>
+
+          <div className="academic-heading-icon">
+            <CloudUpload size={23} />
+          </div>
+        </div>
+
+        <form onSubmit={upload}>
+          <div className="academic-form-grid">
+            <Field label="Semester">
+              <select
+                required
+                value={uploadSemester}
+                onChange={e => setUploadSemester(e.target.value)}
+              >
+                <option value="">Select semester</option>
+                {semesters.map(s => (
+                  <option
+                    key={s.semester_id}
+                    value={s.semester_id}
+                  >
+                    {s.semester_name} · {s.academic_year}
+                  </option>
+                ))}
+              </select>
+            </Field>
+
+            <Field label="Work title">
+              <input
+                required
+                maxLength="150"
+                value={title}
+                onChange={e => setTitle(e.target.value)}
+                placeholder="e.g. Database Systems Assignment 1"
+              />
+            </Field>
+
+            <Field label="Category">
+              <select
+                value={workCategory}
+                onChange={e => setWorkCategory(e.target.value)}
+              >
+                {[
+                  'Assignment',
+                  'Project',
+                  'Notes',
+                  'Presentation',
+                  'Other'
+                ].map(x => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </Field>
+
+            <Field label="Work status">
+              <select
+                value={workStatus}
+                onChange={e => setWorkStatus(e.target.value)}
+              >
+                <option>In Progress</option>
+                <option>Completed</option>
+              </select>
+            </Field>
+
+            <Field label="Due date (optional)">
+              <input
+                type="date"
+                value={dueDate}
+                onChange={e => setDueDate(e.target.value)}
+              />
+            </Field>
+
+            <Field label="Description (optional)">
+              <input
+                maxLength="1000"
+                value={description}
+                onChange={e => setDescription(e.target.value)}
+                placeholder="Add a short description"
+              />
+            </Field>
+          </div>
+
+          <div
+            className={`academic-dropzone ${dragging ? 'dragging' : ''} ${file ? 'has-file' : ''}`}
+            onDragOver={e => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={e => {
+              e.preventDefault();
+              setDragging(false);
+            }}
+            onDrop={e => {
+              e.preventDefault();
+              setDragging(false);
+              chooseFile(e.dataTransfer.files?.[0]);
+            }}
+          >
+            <input
+              key={fileInputKey}
+              type="file"
+              id="academic-file-input"
+              accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.zip,.png,.jpg,.jpeg"
+              onChange={e => chooseFile(e.target.files?.[0])}
+            />
+
+            <div className="academic-drop-icon">
+              {file ? <FileText size={25} /> : <CloudUpload size={27} />}
+            </div>
+
+            <div className="academic-drop-copy">
+              {file ? (
+                <>
+                  <strong>{file.name}</strong>
+                  <span>{bytes(file.size)} · Ready to upload</span>
+                </>
+              ) : (
+                <>
+                  <strong>Drag and drop your file here</strong>
+                  <span>or click below to browse your device</span>
+                </>
+              )}
+
+              <label htmlFor="academic-file-input">
+                {file ? 'Choose another file' : 'Browse files'}
+              </label>
+            </div>
+          </div>
+
+          <div className="academic-upload-footer">
+            <span>
+              Supported: PDF, Word, PowerPoint, Excel, ZIP and images · Max 15 MB
+            </span>
+
+            <button
+              className="primary"
+              type="submit"
+              disabled={!semesters.length}
+            >
+              <Plus size={16} />
+              Upload document
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Academic library */}
+      <section className="panel academic-library-panel">
+        <div className="academic-library-heading">
+          <div>
+            <span className="eyebrow">YOUR DOCUMENT COLLECTION</span>
+            <h3>Academic library</h3>
+            <p>
+              Browse and manage all your stored academic materials.
+            </p>
+          </div>
+
+          <span className="academic-file-count">
+            {filtered.length} {filtered.length === 1 ? 'file' : 'files'}
+          </span>
+        </div>
+
+        {/* Search and filters */}
+        <div className="academic-toolbar">
+          <label className="academic-search-box">
+            <Search size={17} />
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search files, titles or descriptions..."
+            />
+          </label>
+
+          <select
+            value={filterSemester}
+            onChange={e => setFilterSemester(e.target.value)}
+          >
+            <option value="">All semesters</option>
+            {semesters.map(s => (
+              <option
+                key={s.semester_id}
+                value={s.semester_id}
+              >
+                {s.semester_name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={status}
+            onChange={e => setStatus(e.target.value)}
+          >
+            <option value="">All statuses</option>
+            <option>In Progress</option>
+            <option>Completed</option>
+          </select>
+
+          <select
+            value={category}
+            onChange={e => setCategory(e.target.value)}
+          >
+            <option value="">All categories</option>
+            {[
+              'Assignment',
+              'Project',
+              'Notes',
+              'Presentation',
+              'Other'
+            ].map(x => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </div>
+
+        {/* File collection */}
+        {loading ? (
+          <div className="academic-library-empty">
+            <RefreshCw className="academic-loading-icon" size={25} />
+            <strong>Loading your academic files...</strong>
+            <span>Please wait a moment.</span>
+          </div>
+        ) : filtered.length ? (
+          <div className="academic-modern-file-list">
+            {filtered.map(item => {
+              const Icon = getFileIcon(item.file_name);
+
+              return (
+                <article
+                  className="academic-modern-file"
+                  key={item.file_id}
+                >
+                  {editing === item.file_id ? (
+                    <AcademicFileEditor
+                      item={item}
+                      onCancel={() => setEditing(null)}
+                      onSave={values => update(item, values)}
+                    />
+                  ) : (
+                    <>
+                      <div className="academic-modern-file-main">
+                        <div className="academic-modern-file-icon">
+                          <Icon size={23} />
+                        </div>
+
+                        <div className="academic-modern-file-info">
+                          <div className="academic-modern-file-title">
+                            <h4>{item.title}</h4>
+
+                            <span className={`academic-status ${
+                              item.status === 'Completed'
+                                ? 'completed'
+                                : 'progress'
+                            }`}>
+                              {item.status === 'Completed'
+                                ? <CheckCircle2 size={13} />
+                                : <Clock3 size={13} />}
+                              {item.status}
+                            </span>
+                          </div>
+
+                          <p className="academic-modern-filename">
+                            {item.file_name}
+                          </p>
+
+                          {item.description && (
+                            <p className="academic-modern-description">
+                              {item.description}
+                            </p>
+                          )}
+
+                          <div className="academic-modern-meta">
+                            <span>{item.category}</span>
+                            <span>{getSemesterName(item.semester_id)}</span>
+                            <span>{bytes(item.file_size)}</span>
+
+                            <span>
+                              <CalendarDays size={13} />
+                              {item.due_date
+                                ? `Due ${String(item.due_date).slice(0, 10)}`
+                                : 'No due date'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="academic-modern-actions">
+                        <button
+                          type="button"
+                          title="Edit file details"
+                          onClick={() => setEditing(item.file_id)}
+                        >
+                          <Pencil size={16} />
+                          <span>Edit</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          title="Download file"
+                          onClick={() => download(item)}
+                        >
+                          <Download size={16} />
+                          <span>Download</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className="delete"
+                          title="Delete file"
+                          onClick={() => remove(item)}
+                        >
+                          <Trash2 size={16} />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="academic-library-empty">
+            <div className="academic-empty-icon">
+              <FolderOpen size={30} />
+            </div>
+
+            <strong>
+              {files.length
+                ? 'No matching documents'
+                : 'Your academic library is empty'}
+            </strong>
+
+            <span>
+              {files.length
+                ? 'Try changing your search or filters.'
+                : 'Upload your first assignment, project or study material to get started.'}
+            </span>
+
+            {files.length > 0 && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setSearch('');
+                  setFilterSemester('');
+                  setStatus('');
+                  setCategory('');
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+function AcademicFileEditor({ item, onCancel, onSave }) {
+  const [title, setTitle] = useState(item.title);
+  const [description, setDescription] = useState(item.description || '');
+  const [category, setCategory] = useState(item.category);
+  const [status, setStatus] = useState(item.status);
+  const [dueDate, setDueDate] = useState(
+    item.due_date ? String(item.due_date).slice(0, 10) : ''
+  );
+
+  return (
+    <form
+      className="academic-modern-editor"
+      onSubmit={e => {
+        e.preventDefault();
+
+        onSave({
+          title: title.trim(),
+          description,
+          category,
+          status,
+          due_date: dueDate || null
+        });
+      }}
+    >
+      <div className="academic-editor-heading">
+        <div>
+          <span className="eyebrow">DOCUMENT SETTINGS</span>
+          <h4>Edit academic work</h4>
+        </div>
+
+        <button
+          type="button"
+          className="academic-editor-close"
+          onClick={onCancel}
+        >
+          <X size={18} />
+        </button>
+      </div>
+
+      <div className="academic-form-grid">
+        <Field label="Work title">
+          <input
+            required
+            maxLength="150"
+            value={title}
+            onChange={e => setTitle(e.target.value)}
+          />
+        </Field>
+
+        <Field label="Category">
+          <select
+            value={category}
+            onChange={e => setCategory(e.target.value)}
+          >
+            {[
+              'Assignment',
+              'Project',
+              'Notes',
+              'Presentation',
+              'Other'
+            ].map(x => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </Field>
+
+        <Field label="Status">
+          <select
+            value={status}
+            onChange={e => setStatus(e.target.value)}
+          >
+            <option>In Progress</option>
+            <option>Completed</option>
+          </select>
+        </Field>
+
+        <Field label="Due date">
+          <input
+            type="date"
+            value={dueDate}
+            onChange={e => setDueDate(e.target.value)}
+          />
+        </Field>
+
+        <Field label="Description">
+          <input
+            maxLength="1000"
+            value={description}
+            onChange={e => setDescription(e.target.value)}
+          />
+        </Field>
+      </div>
+
+      <div className="academic-editor-actions">
+        <button
+          type="button"
+          className="secondary"
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+
+        <button type="submit" className="primary">
+          <CheckCircle2 size={16} />
+          Save changes
+        </button>
+      </div>
+    </form>
   );
 }
 function Reports({analytics,semesters}) {

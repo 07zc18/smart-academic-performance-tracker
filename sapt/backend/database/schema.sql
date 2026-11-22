@@ -57,3 +57,92 @@ CREATE TABLE IF NOT EXISTS academic_goals (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
+
+
+CREATE TABLE IF NOT EXISTS academic_files (
+  file_id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  semester_id INT NOT NULL,
+  title VARCHAR(150) NOT NULL,
+  description TEXT,
+  category ENUM(
+    'Assignment',
+    'Project',
+    'Notes',
+    'Presentation',
+    'Other'
+  ) NOT NULL DEFAULT 'Other',
+  status ENUM(
+    'In Progress',
+    'Completed'
+  ) NOT NULL DEFAULT 'In Progress',
+  file_name VARCHAR(255) NOT NULL,
+  storage_path VARCHAR(500) NOT NULL,
+  mime_type VARCHAR(150),
+  file_size BIGINT NOT NULL DEFAULT 0,
+  due_date DATE NULL,
+  uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ON UPDATE CURRENT_TIMESTAMP,
+
+  INDEX idx_academic_files_user (user_id),
+  INDEX idx_academic_files_semester (semester_id),
+
+  FOREIGN KEY (user_id)
+    REFERENCES users(user_id) ON DELETE CASCADE,
+
+  FOREIGN KEY (semester_id)
+    REFERENCES semesters(semester_id) ON DELETE CASCADE
+);
+
+sudo mariadb sapt_db <<'SQL'
+CREATE TABLE IF NOT EXISTS academic_events (
+  event_id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  semester_id INT NOT NULL,
+  subject_id INT NULL,
+
+  title VARCHAR(150) NOT NULL,
+  description TEXT NULL,
+
+  event_type ENUM(
+    'Assignment',
+    'Project',
+    'Quiz',
+    'Examination',
+    'Presentation',
+    'Other'
+  ) NOT NULL DEFAULT 'Other',
+
+  due_date DATE NOT NULL,
+
+  priority ENUM(
+    'High',
+    'Medium',
+    'Low'
+  ) NOT NULL DEFAULT 'Medium',
+
+  status ENUM(
+    'Pending',
+    'Completed'
+  ) NOT NULL DEFAULT 'Pending',
+
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ON UPDATE CURRENT_TIMESTAMP,
+
+  INDEX idx_events_user_date (user_id, due_date),
+  INDEX idx_events_semester (semester_id),
+  INDEX idx_events_subject (subject_id),
+  INDEX idx_events_status (status),
+
+  FOREIGN KEY (user_id)
+    REFERENCES users(user_id) ON DELETE CASCADE,
+
+  FOREIGN KEY (semester_id)
+    REFERENCES semesters(semester_id) ON DELETE CASCADE,
+
+  FOREIGN KEY (subject_id)
+    REFERENCES subjects(subject_id) ON DELETE SET NULL
+);
+SQL
