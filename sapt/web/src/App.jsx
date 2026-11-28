@@ -20,6 +20,8 @@ import {
   ArrowUpRight,
   Layers,
   FileText,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   CartesianGrid,
@@ -282,6 +284,8 @@ function Auth({ onLogin }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [resetToken, setResetToken] = useState(initialToken);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -293,6 +297,8 @@ function Auth({ onLogin }) {
     setNotice('');
     setPassword('');
     setConfirmPassword('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
   };
 
   const submit = async (e) => {
@@ -418,29 +424,53 @@ function Auth({ onLogin }) {
 
           {(mode === 'login' || mode === 'register' || mode === 'reset') && (
             <Field label={mode === 'reset' ? 'New password' : 'Password'}>
-              <input
-                required
-                minLength="8"
-                maxLength="72"
-                type="password"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                placeholder="At least 8 characters"
-              />
+              <div className="password-input-wrap">
+                <input
+                  required
+                  minLength="8"
+                  maxLength="72"
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder="At least 8 characters"
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() => setShowPassword(value => !value)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
             </Field>
           )}
 
           {mode === 'reset' && (
             <Field label="Confirm new password">
-              <input
-                required
-                minLength="8"
-                maxLength="72"
-                type="password"
-                value={confirmPassword}
-                onChange={e => setConfirmPassword(e.target.value)}
-                placeholder="Enter your new password again"
-              />
+              <div className="password-input-wrap">
+                <input
+                  required
+                  minLength="8"
+                  maxLength="72"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={e => setConfirmPassword(e.target.value)}
+                  placeholder="Enter your new password again"
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() => setShowConfirmPassword(value => !value)}
+                  aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'}
+                  aria-pressed={showConfirmPassword}
+                  title={showConfirmPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
             </Field>
           )}
 

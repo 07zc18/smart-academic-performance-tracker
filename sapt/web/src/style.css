@@ -365,3 +365,42 @@
     font-size: 10px;
   }
 }
+
+
+/* Password visibility toggle */
+.password-input-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.password-input-wrap input {
+  width: 100%;
+  padding-right: 44px;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #929bad;
+  padding: 0;
+  cursor: pointer;
+}
+
+.password-toggle:hover {
+  background: #f1f2f8;
+  color: #6675e5;
+}
+
+.password-toggle:focus-visible {
+  outline: 2px solid #929beb;
+  outline-offset: 2px;
+}
