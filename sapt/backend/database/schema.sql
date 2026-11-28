@@ -95,7 +95,6 @@ CREATE TABLE IF NOT EXISTS academic_files (
     REFERENCES semesters(semester_id) ON DELETE CASCADE
 );
 
-sudo mariadb sapt_db <<'SQL'
 CREATE TABLE IF NOT EXISTS academic_events (
   event_id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
@@ -145,4 +144,16 @@ CREATE TABLE IF NOT EXISTS academic_events (
   FOREIGN KEY (subject_id)
     REFERENCES subjects(subject_id) ON DELETE SET NULL
 );
-SQL
+
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    token_id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    token_hash CHAR(64) NOT NULL UNIQUE,
+    expires_at DATETIME NOT NULL,
+    used_at DATETIME NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE CASCADE
+);

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, token } from './lib/api';
+import InstallApp from './InstallApp.jsx';
 import {
   BookOpen,
   ChartNoAxesCombined,
@@ -19,16 +20,6 @@ import {
   ArrowUpRight,
   Layers,
   FileText,
-  RefreshCw,
-  FolderOpen,
-  Search,
-  CheckCircle2,
-  Clock3,
-  CloudUpload,
-  CalendarDays,
-  FileArchive,
-  FileImage,
-  FileSpreadsheet
 } from 'lucide-react';
 import {
   CartesianGrid,
@@ -117,7 +108,6 @@ function App() {
   const nav = [
     ['Dashboard', House],
     ['Semesters', BookOpen],
-    ['Academic Work', FolderOpen],
     ['GPA Tools', Calculator],
     ['Analytics', ChartNoAxesCombined],
     ['Reports', FileText],
@@ -203,6 +193,7 @@ function App() {
           </div>
 
           <div className="top-right">
+            <InstallApp />
             <span className="online-dot" />
             <span>Personal workspace</span>
 
@@ -237,14 +228,6 @@ function App() {
             />
           )}
 
-          {page === 'Academic Work' && (
-            <AcademicWork
-              semesters={semesters}
-              act={act}
-            />
-          )}
-
-          
           {page === 'GPA Tools' && (
             <Tools
               semesters={semesters}
@@ -287,7 +270,239 @@ function App() {
     </div>
   );
 }
-function Auth({onLogin}){const[mode,setMode]=useState('login'),[name,setName]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(false);const submit=async e=>{e.preventDefault();setLoading(true);setError('');try{const d=await api(`/auth/${mode}`,{method:'POST',body:JSON.stringify({name,email,password})});localStorage.setItem('sapt_token',d.token);onLogin(d.user)}catch(e){setError(e.message)}finally{setLoading(false)}};return <div className="auth-wrap"><div className="auth-card"><div className="auth-brand"><div className="brand-mark"><GraduationCap/></div><div><b>SAPT</b><small>Academic Performance Tracker</small></div></div><div className="auth-intro"><span className="eyebrow">YOUR ACADEMIC COMPANION</span><h1>{mode==='login'?'Welcome back.':'Create your account.'}</h1><p>{mode==='login'?'Sign in to continue tracking your academic progress.':'Set up your personal academic workspace in minutes.'}</p></div><form onSubmit={submit} className="form-stack">{mode==='register'&&<Field label="Full name"><input required value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Alex Tan"/></Field>}<Field label="Email address"><input required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></Field><Field label="Password"><input required minLength="8" type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 8 characters"/></Field>{error&&<div className="error">{error}</div>}<button className="primary full" disabled={loading}>{loading?'Please wait…':mode==='login'?'Sign in':'Create account'}</button></form><div className="auth-switch">{mode==='login'?"Don't have an account?":"Already have an account?"} <button onClick={()=>{setMode(mode==='login'?'register':'login');setError('')}}>{mode==='login'?'Create one':'Sign in'}</button></div><p className="auth-foot">Your academic records are private to your account.</p></div></div>}
+
+function Auth({ onLogin }) {
+  const initialToken = new URLSearchParams(window.location.search)
+    .get('resetToken') || '';
+
+  const [mode, setMode] = useState(
+    initialToken ? 'reset' : 'login'
+  );
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [resetToken, setResetToken] = useState(initialToken);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const changeMode = (nextMode) => {
+    setMode(nextMode);
+    setError('');
+    setNotice('');
+    setPassword('');
+    setConfirmPassword('');
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    setNotice('');
+
+    try {
+      // Request a password reset email.
+      if (mode === 'forgot') {
+        const result = await api('/auth/forgot-password', {
+          method: 'POST',
+          body: JSON.stringify({ email })
+        });
+
+        setNotice(result.message);
+        return;
+      }
+
+      // Submit the new password using the email reset token.
+      if (mode === 'reset') {
+        if (password !== confirmPassword) {
+          setError('The passwords do not match.');
+          return;
+        }
+
+        const result = await api('/auth/reset-password', {
+          method: 'POST',
+          body: JSON.stringify({
+            token: resetToken,
+            password
+          })
+        });
+
+        window.history.replaceState(
+          {},
+          document.title,
+          window.location.pathname
+        );
+
+        setResetToken('');
+        setPassword('');
+        setConfirmPassword('');
+        setMode('login');
+        setNotice(result.message);
+        return;
+      }
+
+      // Existing login and registration behaviour.
+      const result = await api(`/auth/${mode}`, {
+        method: 'POST',
+        body: JSON.stringify({ name, email, password })
+      });
+
+      localStorage.setItem('sapt_token', result.token);
+      onLogin(result.user);
+
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const heading = {
+    login: 'Welcome back.',
+    register: 'Create your account.',
+    forgot: 'Forgot your password?',
+    reset: 'Create a new password.'
+  }[mode];
+
+  const description = {
+    login: 'Sign in to continue tracking your academic progress.',
+    register: 'Set up your personal academic workspace in minutes.',
+    forgot: 'Enter your registered email address. We will send you a password reset link if an account exists.',
+    reset: 'Enter your new password below. Your reset link is valid for 15 minutes.'
+  }[mode];
+
+  return (
+    <div className="auth-wrap">
+      <div className="auth-card">
+        <InstallApp />
+        <div className="auth-brand">
+          <div className="brand-mark">
+            <GraduationCap />
+          </div>
+          <div>
+            <b>SAPT</b>
+            <small>Academic Performance Tracker</small>
+          </div>
+        </div>
+
+        <div className="auth-intro">
+          <span className="eyebrow">YOUR ACADEMIC COMPANION</span>
+          <h1>{heading}</h1>
+          <p>{description}</p>
+        </div>
+
+        <form onSubmit={submit} className="form-stack">
+          {mode === 'register' && (
+            <Field label="Full name">
+              <input
+                required
+                value={name}
+                onChange={e => setName(e.target.value)}
+                placeholder="e.g. Alex Tan"
+              />
+            </Field>
+          )}
+
+          {mode !== 'reset' && (
+            <Field label="Email address">
+              <input
+                required
+                type="email"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                placeholder="you@example.com"
+              />
+            </Field>
+          )}
+
+          {(mode === 'login' || mode === 'register' || mode === 'reset') && (
+            <Field label={mode === 'reset' ? 'New password' : 'Password'}>
+              <input
+                required
+                minLength="8"
+                maxLength="72"
+                type="password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder="At least 8 characters"
+              />
+            </Field>
+          )}
+
+          {mode === 'reset' && (
+            <Field label="Confirm new password">
+              <input
+                required
+                minLength="8"
+                maxLength="72"
+                type="password"
+                value={confirmPassword}
+                onChange={e => setConfirmPassword(e.target.value)}
+                placeholder="Enter your new password again"
+              />
+            </Field>
+          )}
+
+          {mode === 'login' && (
+            <div className="auth-forgot">
+              <button
+                type="button"
+                onClick={() => changeMode('forgot')}
+              >
+                Forgot password?
+              </button>
+            </div>
+          )}
+
+          {error && <div className="error">{error}</div>}
+          {notice && <div className="notice">{notice}</div>}
+
+          <button className="primary full" disabled={loading}>
+            {loading
+              ? 'Please wait…'
+              : mode === 'login'
+                ? 'Sign in'
+                : mode === 'register'
+                  ? 'Create account'
+                  : mode === 'forgot'
+                    ? 'Send reset link'
+                    : 'Reset password'}
+          </button>
+        </form>
+
+        <div className="auth-switch">
+          {mode === 'login' || mode === 'register' ? (
+            <>
+              {mode === 'login'
+                ? "Don't have an account? "
+                : 'Already have an account? '}
+              <button
+                type="button"
+                onClick={() =>
+                  changeMode(mode === 'login' ? 'register' : 'login')
+                }
+              >
+                {mode === 'login' ? 'Create one' : 'Sign in'}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => changeMode('login')}
+            >
+              Back to sign in
+            </button>
+          )}
+        </div>
+
+        <p className="auth-foot">
+          Your academic records are private to your account.
+        </p>
+      </div>
+    </div>
+  );
+}
 function Field({label,children}){return <label className="field"><span>{label}</span>{children}</label>}
 function Dashboard({user,analytics,semesters,setPage}){const recent=semesters.slice(-3).reverse();return <><div className="welcome-row"><div><span className="eyebrow">YOUR OVERVIEW</span><h1>Good to see you, {user.name?.split(' ')[0]} <span>✦</span></h1><p>Here’s a snapshot of your academic progress.</p></div><button className="primary" onClick={()=>setPage('Semesters')}><Plus size={17}/> Add semester</button></div><div className="stats-grid"><Stat icon={GraduationCap} label="Cumulative CGPA" value={fmt(analytics.cgpa)} sub="Across all recorded semesters" tone="violet"/><Stat icon={BookOpen} label="Semesters recorded" value={semesters.length} sub="Your academic timeline" tone="blue"/><Stat icon={Layers} label="Credits completed" value={analytics.totalCredits} sub="Credits with recorded grades" tone="green"/><Stat icon={Target} label="Latest semester GPA" value={fmt(semesters.length?semesters[semesters.length-1].gpa:null)} sub="Based on graded subjects" tone="orange"/></div><div className="dashboard-grid"><section className="panel chart-panel"><div className="panel-head"><div><h3>Academic progress</h3><p>Your GPA and CGPA over time</p></div><button className="text-btn" onClick={()=>setPage('Analytics')}>View analytics <ArrowUpRight size={15}/></button></div>{analytics.semesters.length?<div className="chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={analytics.semesters}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#edf0f5"/><XAxis dataKey="semester_name" tick={{fontSize:11,fill:'#8b94a7'}}/><YAxis domain={[0,4]} tick={{fontSize:11,fill:'#8b94a7'}}/><Tooltip/><Line type="monotone" dataKey="gpa" name="Semester GPA" stroke="#6475e8" strokeWidth={3} dot={{r:4}}/><Line type="monotone" dataKey="cgpa" name="CGPA" stroke="#18a78b" strokeWidth={3} dot={{r:4}}/></LineChart></ResponsiveContainer></div>:<Empty title="Your progress chart will appear here" text="Add your first semester and subjects to start tracking your results." action={()=>setPage('Semesters')}/>}</section><section className="panel quick-panel"><div className="panel-head"><div><h3>Academic tools</h3><p>Plan your next step</p></div></div><Quick icon={Calculator} title="What-if GPA simulator" text="Explore how different grades affect your GPA." onClick={()=>setPage('GPA Tools')}/><Quick icon={Target} title="Target CGPA calculator" text="Find the GPA you need to reach your goal." onClick={()=>setPage('GPA Tools')}/><Quick icon={ChartNoAxesCombined} title="Performance analytics" text="Review your academic trends." onClick={()=>setPage('Analytics')}/></section></div><section className="panel recent-panel"><div className="panel-head"><div><h3>Recent semesters</h3><p>Your latest academic records</p></div><button className="text-btn" onClick={()=>setPage('Semesters')}>All semesters <ArrowUpRight size={15}/></button></div>{recent.length?<div className="table-wrap"><table><thead><tr><th>SEMESTER</th><th>ACADEMIC YEAR</th><th>SUBJECTS</th><th>CREDITS</th><th>GPA</th></tr></thead><tbody>{recent.map(s=><tr key={s.semester_id}><td><b>{s.semester_name}</b></td><td>{s.academic_year}</td><td>{s.subjects?.length||0}</td><td>{s.credits}</td><td><span className="gpa-pill">{fmt(s.gpa)}</span></td></tr>)}</tbody></table></div>:<Empty title="No semesters yet" text="Create a semester to start recording your subjects and grades." action={()=>setPage('Semesters')}/>}</section></>}
 function Stat({icon:Icon,label,value,sub,tone}){return <div className="stat-card"><div className={`stat-icon ${tone}`}><Icon size={19}/></div><div className="stat-label">{label}</div><div className="stat-value">{value}</div><div className="stat-sub">{sub}</div></div>}
@@ -1493,772 +1708,6 @@ function Scales({ scales, act }) {
         saved grade-point values.
       </p>
     </>
-  );
-}
-function AcademicWork({ semesters, act }) {
-  const [files, setFiles] = useState([]);
-  const [uploadSemester, setUploadSemester] = useState('');
-  const [filterSemester, setFilterSemester] = useState('');
-  const [status, setStatus] = useState('');
-  const [category, setCategory] = useState('');
-  const [search, setSearch] = useState('');
-
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [workCategory, setWorkCategory] = useState('Assignment');
-  const [workStatus, setWorkStatus] = useState('In Progress');
-  const [dueDate, setDueDate] = useState('');
-  const [file, setFile] = useState(null);
-  const [fileInputKey, setFileInputKey] = useState(0);
-  const [editing, setEditing] = useState(null);
-  const [dragging, setDragging] = useState(false);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!uploadSemester && semesters.length) {
-      setUploadSemester(String(semesters[0].semester_id));
-    }
-  }, [semesters, uploadSemester]);
-
-  const loadFiles = async () => {
-    try {
-      setLoading(true);
-      const result = await api('/academic-files');
-      setFiles(result);
-    } catch (error) {
-      console.error('Could not load academic files:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadFiles();
-  }, []);
-
-  const bytes = value => {
-    if (!value) return '0 B';
-
-    const units = ['B', 'KB', 'MB', 'GB'];
-    let size = Number(value);
-    let index = 0;
-
-    while (size >= 1024 && index < units.length - 1) {
-      size /= 1024;
-      index++;
-    }
-
-    return `${size.toFixed(1)} ${units[index]}`;
-  };
-
-  const getSemesterName = id => {
-    const semester = semesters.find(
-      s => Number(s.semester_id) === Number(id)
-    );
-
-    return semester
-      ? `${semester.semester_name} · ${semester.academic_year}`
-      : 'Semester';
-  };
-
-  const getFileIcon = filename => {
-    const extension = filename?.split('.').pop()?.toLowerCase();
-
-    if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension)) {
-      return FileImage;
-    }
-
-    if (['xls', 'xlsx', 'csv'].includes(extension)) {
-      return FileSpreadsheet;
-    }
-
-    if (['zip', 'rar', '7z'].includes(extension)) {
-      return FileArchive;
-    }
-
-    return FileText;
-  };
-
-  const chooseFile = selectedFile => {
-    if (selectedFile) {
-      setFile(selectedFile);
-    }
-  };
-
-  const upload = e => {
-    e.preventDefault();
-
-    if (!file) {
-      alert('Please choose a file first.');
-      return;
-    }
-
-    if (!uploadSemester) {
-      alert('Please select a semester.');
-      return;
-    }
-
-    if (!title.trim()) {
-      alert('Please enter a work title.');
-      return;
-    }
-
-    act(async () => {
-      const data = new FormData();
-
-      data.append('file', file);
-      data.append('semester_id', uploadSemester);
-      data.append('title', title.trim());
-      data.append('description', description);
-      data.append('category', workCategory);
-      data.append('status', workStatus);
-
-      if (dueDate) {
-        data.append('due_date', dueDate);
-      }
-
-      await api('/academic-files', {
-        method: 'POST',
-        body: data
-      });
-
-      setTitle('');
-      setDescription('');
-      setDueDate('');
-      setFile(null);
-      setWorkCategory('Assignment');
-      setWorkStatus('In Progress');
-      setFileInputKey(key => key + 1);
-
-      await loadFiles();
-    });
-  };
-
-  const update = (item, values) => {
-    act(async () => {
-      await api(`/academic-files/${item.file_id}`, {
-        method: 'PUT',
-        body: JSON.stringify(values)
-      });
-
-      setEditing(null);
-      await loadFiles();
-    });
-  };
-
-  const remove = item => {
-    if (!window.confirm(
-      `Delete "${item.title}" and its uploaded file?`
-    )) return;
-
-    act(async () => {
-      await api(`/academic-files/${item.file_id}`, {
-        method: 'DELETE'
-      });
-
-      await loadFiles();
-    });
-  };
-
-  const download = async item => {
-    try {
-      const base = (
-        import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
-      ).replace(/\/$/, '');
-
-      const response = await fetch(
-        `${base}/academic-files/${item.file_id}/download`,
-        {
-          headers: {
-            Authorization: `Bearer ${token()}`
-          }
-        }
-      );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        throw new Error(error.message || 'Download failed.');
-      }
-
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-
-      link.href = url;
-      link.download = item.file_name;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-
-      window.URL.revokeObjectURL(url);
-    } catch (error) {
-      alert(error.message || 'Could not download this file.');
-    }
-  };
-
-  const filtered = files.filter(item => {
-    const matchesSearch =
-      `${item.title} ${item.file_name} ${item.description || ''}`
-        .toLowerCase()
-        .includes(search.toLowerCase());
-
-    const matchesSemester =
-      !filterSemester ||
-      String(item.semester_id) === filterSemester;
-
-    const matchesStatus =
-      !status || item.status === status;
-
-    const matchesCategory =
-      !category || item.category === category;
-
-    return (
-      matchesSearch &&
-      matchesSemester &&
-      matchesStatus &&
-      matchesCategory
-    );
-  });
-
-  const totalFiles = files.length;
-  const inProgress = files.filter(
-    item => item.status === 'In Progress'
-  ).length;
-  const completed = files.filter(
-    item => item.status === 'Completed'
-  ).length;
-  const assignments = files.filter(
-    item => item.category === 'Assignment'
-  ).length;
-
-  return (
-    <>
-      <PageTitle
-        eyebrow="YOUR STUDY WORKSPACE"
-        title="Academic Work"
-        text="Organise your assignments, projects, notes and learning materials in one place."
-      />
-
-      {/* Overview cards */}
-      <div className="academic-overview">
-        <div className="academic-stat-card">
-          <div className="academic-stat-icon purple">
-            <FolderOpen size={20} />
-          </div>
-          <div>
-            <span>Total files</span>
-            <strong>{totalFiles}</strong>
-            <small>Stored documents</small>
-          </div>
-        </div>
-
-        <div className="academic-stat-card">
-          <div className="academic-stat-icon orange">
-            <Clock3 size={20} />
-          </div>
-          <div>
-            <span>In progress</span>
-            <strong>{inProgress}</strong>
-            <small>Work to complete</small>
-          </div>
-        </div>
-
-        <div className="academic-stat-card">
-          <div className="academic-stat-icon green">
-            <CheckCircle2 size={20} />
-          </div>
-          <div>
-            <span>Completed</span>
-            <strong>{completed}</strong>
-            <small>Finished work</small>
-          </div>
-        </div>
-
-        <div className="academic-stat-card">
-          <div className="academic-stat-icon blue">
-            <BookOpen size={20} />
-          </div>
-          <div>
-            <span>Assignments</span>
-            <strong>{assignments}</strong>
-            <small>Assignment files</small>
-          </div>
-        </div>
-      </div>
-
-      {/* Upload section */}
-      <section className="panel academic-upload-panel">
-        <div className="academic-section-heading">
-          <div>
-            <span className="eyebrow">ADD NEW DOCUMENT</span>
-            <h3>Upload academic work</h3>
-            <p>Save your academic documents and keep them organised.</p>
-          </div>
-
-          <div className="academic-heading-icon">
-            <CloudUpload size={23} />
-          </div>
-        </div>
-
-        <form onSubmit={upload}>
-          <div className="academic-form-grid">
-            <Field label="Semester">
-              <select
-                required
-                value={uploadSemester}
-                onChange={e => setUploadSemester(e.target.value)}
-              >
-                <option value="">Select semester</option>
-                {semesters.map(s => (
-                  <option
-                    key={s.semester_id}
-                    value={s.semester_id}
-                  >
-                    {s.semester_name} · {s.academic_year}
-                  </option>
-                ))}
-              </select>
-            </Field>
-
-            <Field label="Work title">
-              <input
-                required
-                maxLength="150"
-                value={title}
-                onChange={e => setTitle(e.target.value)}
-                placeholder="e.g. Database Systems Assignment 1"
-              />
-            </Field>
-
-            <Field label="Category">
-              <select
-                value={workCategory}
-                onChange={e => setWorkCategory(e.target.value)}
-              >
-                {[
-                  'Assignment',
-                  'Project',
-                  'Notes',
-                  'Presentation',
-                  'Other'
-                ].map(x => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            </Field>
-
-            <Field label="Work status">
-              <select
-                value={workStatus}
-                onChange={e => setWorkStatus(e.target.value)}
-              >
-                <option>In Progress</option>
-                <option>Completed</option>
-              </select>
-            </Field>
-
-            <Field label="Due date (optional)">
-              <input
-                type="date"
-                value={dueDate}
-                onChange={e => setDueDate(e.target.value)}
-              />
-            </Field>
-
-            <Field label="Description (optional)">
-              <input
-                maxLength="1000"
-                value={description}
-                onChange={e => setDescription(e.target.value)}
-                placeholder="Add a short description"
-              />
-            </Field>
-          </div>
-
-          <div
-            className={`academic-dropzone ${dragging ? 'dragging' : ''} ${file ? 'has-file' : ''}`}
-            onDragOver={e => {
-              e.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={e => {
-              e.preventDefault();
-              setDragging(false);
-            }}
-            onDrop={e => {
-              e.preventDefault();
-              setDragging(false);
-              chooseFile(e.dataTransfer.files?.[0]);
-            }}
-          >
-            <input
-              key={fileInputKey}
-              type="file"
-              id="academic-file-input"
-              accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.zip,.png,.jpg,.jpeg"
-              onChange={e => chooseFile(e.target.files?.[0])}
-            />
-
-            <div className="academic-drop-icon">
-              {file ? <FileText size={25} /> : <CloudUpload size={27} />}
-            </div>
-
-            <div className="academic-drop-copy">
-              {file ? (
-                <>
-                  <strong>{file.name}</strong>
-                  <span>{bytes(file.size)} · Ready to upload</span>
-                </>
-              ) : (
-                <>
-                  <strong>Drag and drop your file here</strong>
-                  <span>or click below to browse your device</span>
-                </>
-              )}
-
-              <label htmlFor="academic-file-input">
-                {file ? 'Choose another file' : 'Browse files'}
-              </label>
-            </div>
-          </div>
-
-          <div className="academic-upload-footer">
-            <span>
-              Supported: PDF, Word, PowerPoint, Excel, ZIP and images · Max 15 MB
-            </span>
-
-            <button
-              className="primary"
-              type="submit"
-              disabled={!semesters.length}
-            >
-              <Plus size={16} />
-              Upload document
-            </button>
-          </div>
-        </form>
-      </section>
-
-      {/* Academic library */}
-      <section className="panel academic-library-panel">
-        <div className="academic-library-heading">
-          <div>
-            <span className="eyebrow">YOUR DOCUMENT COLLECTION</span>
-            <h3>Academic library</h3>
-            <p>
-              Browse and manage all your stored academic materials.
-            </p>
-          </div>
-
-          <span className="academic-file-count">
-            {filtered.length} {filtered.length === 1 ? 'file' : 'files'}
-          </span>
-        </div>
-
-        {/* Search and filters */}
-        <div className="academic-toolbar">
-          <label className="academic-search-box">
-            <Search size={17} />
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Search files, titles or descriptions..."
-            />
-          </label>
-
-          <select
-            value={filterSemester}
-            onChange={e => setFilterSemester(e.target.value)}
-          >
-            <option value="">All semesters</option>
-            {semesters.map(s => (
-              <option
-                key={s.semester_id}
-                value={s.semester_id}
-              >
-                {s.semester_name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={status}
-            onChange={e => setStatus(e.target.value)}
-          >
-            <option value="">All statuses</option>
-            <option>In Progress</option>
-            <option>Completed</option>
-          </select>
-
-          <select
-            value={category}
-            onChange={e => setCategory(e.target.value)}
-          >
-            <option value="">All categories</option>
-            {[
-              'Assignment',
-              'Project',
-              'Notes',
-              'Presentation',
-              'Other'
-            ].map(x => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-        </div>
-
-        {/* File collection */}
-        {loading ? (
-          <div className="academic-library-empty">
-            <RefreshCw className="academic-loading-icon" size={25} />
-            <strong>Loading your academic files...</strong>
-            <span>Please wait a moment.</span>
-          </div>
-        ) : filtered.length ? (
-          <div className="academic-modern-file-list">
-            {filtered.map(item => {
-              const Icon = getFileIcon(item.file_name);
-
-              return (
-                <article
-                  className="academic-modern-file"
-                  key={item.file_id}
-                >
-                  {editing === item.file_id ? (
-                    <AcademicFileEditor
-                      item={item}
-                      onCancel={() => setEditing(null)}
-                      onSave={values => update(item, values)}
-                    />
-                  ) : (
-                    <>
-                      <div className="academic-modern-file-main">
-                        <div className="academic-modern-file-icon">
-                          <Icon size={23} />
-                        </div>
-
-                        <div className="academic-modern-file-info">
-                          <div className="academic-modern-file-title">
-                            <h4>{item.title}</h4>
-
-                            <span className={`academic-status ${
-                              item.status === 'Completed'
-                                ? 'completed'
-                                : 'progress'
-                            }`}>
-                              {item.status === 'Completed'
-                                ? <CheckCircle2 size={13} />
-                                : <Clock3 size={13} />}
-                              {item.status}
-                            </span>
-                          </div>
-
-                          <p className="academic-modern-filename">
-                            {item.file_name}
-                          </p>
-
-                          {item.description && (
-                            <p className="academic-modern-description">
-                              {item.description}
-                            </p>
-                          )}
-
-                          <div className="academic-modern-meta">
-                            <span>{item.category}</span>
-                            <span>{getSemesterName(item.semester_id)}</span>
-                            <span>{bytes(item.file_size)}</span>
-
-                            <span>
-                              <CalendarDays size={13} />
-                              {item.due_date
-                                ? `Due ${String(item.due_date).slice(0, 10)}`
-                                : 'No due date'}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="academic-modern-actions">
-                        <button
-                          type="button"
-                          title="Edit file details"
-                          onClick={() => setEditing(item.file_id)}
-                        >
-                          <Pencil size={16} />
-                          <span>Edit</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          title="Download file"
-                          onClick={() => download(item)}
-                        >
-                          <Download size={16} />
-                          <span>Download</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          className="delete"
-                          title="Delete file"
-                          onClick={() => remove(item)}
-                        >
-                          <Trash2 size={16} />
-                          <span>Delete</span>
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="academic-library-empty">
-            <div className="academic-empty-icon">
-              <FolderOpen size={30} />
-            </div>
-
-            <strong>
-              {files.length
-                ? 'No matching documents'
-                : 'Your academic library is empty'}
-            </strong>
-
-            <span>
-              {files.length
-                ? 'Try changing your search or filters.'
-                : 'Upload your first assignment, project or study material to get started.'}
-            </span>
-
-            {files.length > 0 && (
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  setSearch('');
-                  setFilterSemester('');
-                  setStatus('');
-                  setCategory('');
-                }}
-              >
-                Clear filters
-              </button>
-            )}
-          </div>
-        )}
-      </section>
-    </>
-  );
-}
-function AcademicFileEditor({ item, onCancel, onSave }) {
-  const [title, setTitle] = useState(item.title);
-  const [description, setDescription] = useState(item.description || '');
-  const [category, setCategory] = useState(item.category);
-  const [status, setStatus] = useState(item.status);
-  const [dueDate, setDueDate] = useState(
-    item.due_date ? String(item.due_date).slice(0, 10) : ''
-  );
-
-  return (
-    <form
-      className="academic-modern-editor"
-      onSubmit={e => {
-        e.preventDefault();
-
-        onSave({
-          title: title.trim(),
-          description,
-          category,
-          status,
-          due_date: dueDate || null
-        });
-      }}
-    >
-      <div className="academic-editor-heading">
-        <div>
-          <span className="eyebrow">DOCUMENT SETTINGS</span>
-          <h4>Edit academic work</h4>
-        </div>
-
-        <button
-          type="button"
-          className="academic-editor-close"
-          onClick={onCancel}
-        >
-          <X size={18} />
-        </button>
-      </div>
-
-      <div className="academic-form-grid">
-        <Field label="Work title">
-          <input
-            required
-            maxLength="150"
-            value={title}
-            onChange={e => setTitle(e.target.value)}
-          />
-        </Field>
-
-        <Field label="Category">
-          <select
-            value={category}
-            onChange={e => setCategory(e.target.value)}
-          >
-            {[
-              'Assignment',
-              'Project',
-              'Notes',
-              'Presentation',
-              'Other'
-            ].map(x => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-        </Field>
-
-        <Field label="Status">
-          <select
-            value={status}
-            onChange={e => setStatus(e.target.value)}
-          >
-            <option>In Progress</option>
-            <option>Completed</option>
-          </select>
-        </Field>
-
-        <Field label="Due date">
-          <input
-            type="date"
-            value={dueDate}
-            onChange={e => setDueDate(e.target.value)}
-          />
-        </Field>
-
-        <Field label="Description">
-          <input
-            maxLength="1000"
-            value={description}
-            onChange={e => setDescription(e.target.value)}
-          />
-        </Field>
-      </div>
-
-      <div className="academic-editor-actions">
-        <button
-          type="button"
-          className="secondary"
-          onClick={onCancel}
-        >
-          Cancel
-        </button>
-
-        <button type="submit" className="primary">
-          <CheckCircle2 size={16} />
-          Save changes
-        </button>
-      </div>
-    </form>
   );
 }
 function Reports({analytics,semesters}) {

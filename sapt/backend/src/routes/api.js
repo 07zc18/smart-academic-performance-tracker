@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
+import nodemailer from 'nodemailer';
 import { pool } from '../config/db.js';
 import { auth } from '../middleware/auth.js';
 import { calculateGpa, calculateTarget } from '../services/academic.js';
@@ -156,15 +158,80 @@ async function validateEventRelations(
 
   return null;
 }
-router.post('/auth/register', async (req,res,next) => { try {
-  const {name,email,password}=req.body; if(!name||!email||!password||password.length<8) return res.status(400).json({message:'Name, valid email and password (at least 8 characters) are required.'});
-  const hash=await bcrypt.hash(password,12); const [r]=await pool.execute('INSERT INTO users(name,email,password_hash) VALUES(?,?,?)',[name.trim(),email.trim().toLowerCase(),hash]);
-  await pool.execute('INSERT INTO student_profiles(user_id) VALUES(?)',[r.insertId]);
-  const [s]=await pool.execute('INSERT INTO grading_scales(user_id,scale_name,is_default) VALUES(?,?,1)',[r.insertId,'Default 4.0 Scale']);
-  for(const [grade,point] of DEFAULT_SCALE) await pool.execute('INSERT INTO grade_scale_items(scale_id,grade,grade_point) VALUES(?,?,?)',[s.insertId,grade,point]);
-  const token=jwt.sign({userId:r.insertId,email:email.toLowerCase()},process.env.JWT_SECRET,{expiresIn:'7d'});
-  res.status(201).json({token,user:{user_id:r.insertId,name,email:email.toLowerCase()}});
- } catch(e){ if(e.code==='ER_DUP_ENTRY') return res.status(409).json({message:'This email is already registered.'}); next(e); }});
+router.post('/auth/register', async (req, res, next) => {
+  let connection;
+
+  try {
+    const { name, email, password } = req.body;
+
+    if (!name || !email || !password || password.length < 8) {
+      return res.status(400).json({
+        message: 'Name, valid email and password (at least 8 characters) are required.'
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const hash = await bcrypt.hash(password, 12);
+
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+
+    const [userResult] = await connection.execute(
+      'INSERT INTO users(name, email, password_hash) VALUES(?, ?, ?)',
+      [name.trim(), normalizedEmail, hash]
+    );
+
+    await connection.execute(
+      'INSERT INTO student_profiles(user_id) VALUES(?)',
+      [userResult.insertId]
+    );
+
+    const [scaleResult] = await connection.execute(
+      'INSERT INTO grading_scales(user_id, scale_name, is_default) VALUES(?, ?, 1)',
+      [userResult.insertId, 'Default 4.0 Scale']
+    );
+
+    for (const [grade, point] of DEFAULT_SCALE) {
+      await connection.execute(
+        'INSERT INTO grade_scale_items(scale_id, grade, grade_point) VALUES(?, ?, ?)',
+        [scaleResult.insertId, grade, point]
+      );
+    }
+
+    await connection.commit();
+
+    const token = jwt.sign(
+      { userId: userResult.insertId, email: normalizedEmail },
+      process.env.JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    res.status(201).json({
+      token,
+      user: {
+        user_id: userResult.insertId,
+        name: name.trim(),
+        email: normalizedEmail
+      }
+    });
+  } catch (error) {
+    if (connection) {
+      await connection.rollback();
+    }
+
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({
+        message: 'This email is already registered.'
+      });
+    }
+
+    next(error);
+  } finally {
+    if (connection) {
+      connection.release();
+    }
+  }
+});
 router.post('/auth/login', async(req,res,next)=>{try{const {email,password}=req.body;const [rows]=await pool.execute('SELECT * FROM users WHERE email=?',[String(email||'').toLowerCase()]);if(!rows.length||!await bcrypt.compare(password||'',rows[0].password_hash))return res.status(401).json({message:'Incorrect email or password.'});const u=rows[0];const token=jwt.sign({userId:u.user_id,email:u.email},process.env.JWT_SECRET,{expiresIn:'7d'});res.json({token,user:{user_id:u.user_id,name:u.name,email:u.email}});}catch(e){next(e);}});
 router.get('/auth/me',auth,async(req,res,next)=>{try{const [[u]]=await pool.execute('SELECT user_id,name,email FROM users WHERE user_id=?',[req.user.userId]);res.json({user:u});}catch(e){next(e);}});
 router.get('/profile',auth,async(req,res,next)=>{try{const [[u]]=await pool.execute('SELECT u.name,u.email,p.university,p.course FROM users u LEFT JOIN student_profiles p ON p.user_id=u.user_id WHERE u.user_id=?',[req.user.userId]);res.json(u);}catch(e){next(e);}});
@@ -182,7 +249,7 @@ router.put('/grading-scales/:id/default', auth, async (req, res, next) => {
       `SELECT scale_id
        FROM grading_scales
        WHERE scale_id = ? AND user_id = ?
-       FOR UPDATE`,
+       `,
       [req.params.id, req.user.userId]
     );
 
@@ -395,7 +462,7 @@ router.put('/grading-scales/:id', auth, async (req, res, next) => {
       `SELECT scale_id
        FROM grading_scales
        WHERE scale_id = ? AND user_id = ?
-       FOR UPDATE`,
+       `,
       [req.params.id, req.user.userId]
     );
 
@@ -463,7 +530,7 @@ router.delete('/grading-scales/:id', auth, async (req, res, next) => {
       `SELECT scale_id, is_default
        FROM grading_scales
        WHERE scale_id = ? AND user_id = ?
-       FOR UPDATE`,
+       `,
       [req.params.id, req.user.userId]
     );
 
@@ -670,7 +737,7 @@ router.post('/semesters/:id/subjects', auth, async (req, res, next) => {
     next(error);
   }
 });
-router.delete('/subjects/:id',auth,async(req,res,next)=>{try{const [r]=await pool.execute('DELETE sub FROM subjects sub JOIN semesters s ON s.semester_id=sub.semester_id WHERE sub.subject_id=? AND s.user_id=?',[req.params.id,req.user.userId]);if(!r.affectedRows)return res.status(404).json({message:'Subject not found.'});res.json({message:'Subject deleted.'});}catch(e){next(e);}});
+router.delete('/subjects/:id',auth,async(req,res,next)=>{try{const [r]=await pool.execute('DELETE FROM subjects WHERE subject_id=? AND semester_id IN (SELECT semester_id FROM semesters WHERE user_id=?)',[req.params.id,req.user.userId]);if(!r.affectedRows)return res.status(404).json({message:'Subject not found.'});res.json({message:'Subject deleted.'});}catch(e){next(e);}});
 router.post('/simulator/gpa',auth,async(req,res,next)=>{try{const {semester_id,grades}=req.body;const [[sem]]=await pool.execute('SELECT scale_id FROM semesters WHERE semester_id=? AND user_id=?',[semester_id,req.user.userId]);if(!sem)return res.status(404).json({message:'Semester not found.'});const [subjects]=await pool.execute('SELECT subject_id,credit_hours,grade_point FROM subjects WHERE semester_id=?',[semester_id]);const map=new Map((grades||[]).map(x=>[Number(x.subject_id),x.grade]));for(const sub of subjects){if(map.has(sub.subject_id)){const [[g]]=await pool.execute('SELECT grade_point FROM grade_scale_items WHERE scale_id=? AND grade=?',[sem.scale_id,map.get(sub.subject_id)]);if(!g)return res.status(400).json({message:'Invalid simulated grade.'});sub.grade_point=g.grade_point;}}res.json(calculateGpa(subjects));}catch(e){next(e);}});
 router.post('/simulator/target-cgpa',auth,async(req,res,next)=>{try{const {target_cgpa,remaining_credits}=req.body;const [semesters]=await pool.execute('SELECT semester_id FROM semesters WHERE user_id=?',[req.user.userId]);let points=0,credits=0;for(const s of semesters){const [subs]=await pool.execute('SELECT credit_hours,grade_point FROM subjects WHERE semester_id=? AND grade_point IS NOT NULL',[s.semester_id]);const calc=calculateGpa(subs);points+=calc.weightedPoints;credits+=calc.credits;}const [[maxRow]]=await pool.execute('SELECT MAX(i.grade_point) AS max_point FROM grading_scales g JOIN grade_scale_items i ON i.scale_id=g.scale_id WHERE g.user_id=?',[req.user.userId]);const maxPoint=Number(maxRow.max_point||4);const result=calculateTarget(points,credits,Number(target_cgpa),Number(remaining_credits));result.currentCgpa=credits?Number((points/credits).toFixed(2)):null;result.completedCredits=credits;result.maxGradePoint=maxPoint;result.maximumPossibleCgpa=credits+Number(remaining_credits)>0?Number(((points+maxPoint*Number(remaining_credits))/(credits+Number(remaining_credits))).toFixed(2)):null;result.achievable=result.requiredGpa<=maxPoint&&result.requiredGpa>=0;res.json(result);}catch(e){res.status(400).json({message:e.message});}});
 router.get('/analytics',auth,async(req,res,next)=>{try{const [sems]=await pool.execute('SELECT semester_id,semester_name,academic_year FROM semesters WHERE user_id=? ORDER BY semester_id',[req.user.userId]);const result=[];let points=0,credits=0;for(const s of sems){const [subs]=await pool.execute('SELECT credit_hours,grade_point FROM subjects WHERE semester_id=?',[s.semester_id]);const g=calculateGpa(subs);points+=g.weightedPoints;credits+=g.credits;result.push({...s,gpa:g.gpa,credits:g.credits,cgpa:credits?Number((points/credits).toFixed(2)):null});}res.json({semesters:result,cgpa:credits?Number((points/credits).toFixed(2)):null,totalCredits:credits});}catch(e){next(e);}});
@@ -741,11 +808,11 @@ router.get('/academic-events', auth, async (req, res, next) => {
 
       if (status === 'Overdue') {
         conditions.push(
-          "e.status = 'Pending' AND e.due_date < CURDATE()"
+          "e.status = 'Pending' AND e.due_date < date('now')"
         );
       } else if (status === 'Pending') {
         conditions.push(
-          "e.status = 'Pending' AND e.due_date >= CURDATE()"
+          "e.status = 'Pending' AND e.due_date >= date('now')"
         );
       } else {
         conditions.push("e.status = 'Completed'");
@@ -819,7 +886,7 @@ router.get('/academic-events', auth, async (req, res, next) => {
 
         CASE
           WHEN e.status = 'Pending'
-            AND e.due_date < CURDATE()
+            AND e.due_date < date('now')
           THEN 'Overdue'
           ELSE e.status
         END AS status,
@@ -1030,4 +1097,221 @@ router.delete('/academic-events/:id', auth, async (req, res, next) => {
     next(error);
   }
 });
+
+
+// ==========================================
+// FORGOT PASSWORD - SEND RESET EMAIL
+// ==========================================
+router.post('/auth/forgot-password', async (req, res, next) => {
+  let tokenHash;
+
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+
+    if (!email) {
+      return res.status(400).json({
+        message: 'Please enter your email address.'
+      });
+    }
+
+    const genericMessage =
+      'If an account with that email exists, a password reset link has been sent.';
+
+    const [users] = await pool.execute(
+      'SELECT user_id, email FROM users WHERE email = ? LIMIT 1',
+      [email]
+    );
+
+    // Do not reveal whether an email is registered.
+    if (!users.length) {
+      return res.json({ message: genericMessage });
+    }
+
+    // Check email configuration before creating a reset token.
+    const requiredSettings = [
+      'SMTP_HOST',
+      'SMTP_USER',
+      'SMTP_PASS',
+      'FRONTEND_URL'
+    ];
+
+    if (requiredSettings.some(key => !process.env[key])) {
+      throw new Error('Email configuration is incomplete.');
+    }
+
+    const user = users[0];
+
+    // Generate a secure random token. Store only its SHA-256 hash.
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    tokenHash = crypto
+      .createHash('sha256')
+      .update(rawToken)
+      .digest('hex');
+
+    // Remove previous unused reset tokens for this user.
+    await pool.execute(
+      `DELETE FROM password_reset_tokens
+       WHERE user_id = ? AND used_at IS NULL`,
+      [user.user_id]
+    );
+
+    // Token expires after 15 minutes.
+    await pool.execute(
+      `INSERT INTO password_reset_tokens
+       (user_id, token_hash, expires_at)
+       VALUES (?, ?, datetime('now', '+15 minutes'))`,
+      [user.user_id, tokenHash]
+    );
+
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT || 587),
+      secure: Number(process.env.SMTP_PORT) === 465,
+      auth: {
+        user: process.env.SMTP_USER,
+        pass: process.env.SMTP_PASS
+      }
+    });
+
+    const frontendUrl = process.env.FRONTEND_URL.replace(/\/+$/, '');
+    const resetUrl =
+      `${frontendUrl}/?resetToken=${encodeURIComponent(rawToken)}`;
+
+    await transporter.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: user.email,
+      subject: 'Reset your SAPT password',
+      text:
+        `We received a request to reset your SAPT password.\n\n` +
+        `Open this link to choose a new password:\n${resetUrl}\n\n` +
+        `This link expires in 15 minutes. If you did not request this, ignore this email.`,
+      html: `
+        <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:25px;color:#30374b">
+          <h2 style="color:#6675e5">Reset your SAPT password</h2>
+          <p>We received a request to reset your SAPT password.</p>
+          <p>Click the button below to choose a new password.</p>
+          <p style="margin:28px 0">
+            <a href="${resetUrl}"
+               style="background:#6675e5;color:white;text-decoration:none;padding:13px 22px;border-radius:8px">
+              Reset Password
+            </a>
+          </p>
+          <p>This link expires in 15 minutes.</p>
+          <p>If you did not request a password reset, you can ignore this email.</p>
+        </div>
+      `
+    });
+
+    return res.json({ message: genericMessage });
+
+  } catch (error) {
+    // Remove the unused token if sending the email failed.
+    if (tokenHash) {
+      try {
+        await pool.execute(
+          'DELETE FROM password_reset_tokens WHERE token_hash = ?',
+          [tokenHash]
+        );
+      } catch (cleanupError) {
+        console.error('Could not clean up reset token:', cleanupError);
+      }
+    }
+
+    next(error);
+  }
+});
+
+
+// ==========================================
+// RESET PASSWORD - VERIFY TOKEN AND UPDATE
+// ==========================================
+router.post('/auth/reset-password', async (req, res, next) => {
+  const { token, password } = req.body;
+
+  if (
+    typeof token !== 'string' ||
+    !token ||
+    typeof password !== 'string' ||
+    password.length < 8 ||
+    password.length > 72
+  ) {
+    return res.status(400).json({
+      message: 'Please provide a valid reset link and a password between 8 and 72 characters.'
+    });
+  }
+
+  const tokenHash = crypto
+    .createHash('sha256')
+    .update(token)
+    .digest('hex');
+
+  let connection;
+
+  try {
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+
+    const [rows] = await connection.execute(
+      `SELECT token_id, user_id
+       FROM password_reset_tokens
+       WHERE token_hash = ?
+         AND used_at IS NULL
+         AND datetime(expires_at) > datetime('now')
+       LIMIT 1
+       `,
+      [tokenHash]
+    );
+
+    if (!rows.length) {
+      await connection.rollback();
+
+      return res.status(400).json({
+        message: 'This password reset link is invalid or has expired. Please request a new one.'
+      });
+    }
+
+    const resetRecord = rows[0];
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    await connection.execute(
+      'UPDATE users SET password_hash = ? WHERE user_id = ?',
+      [passwordHash, resetRecord.user_id]
+    );
+
+    await connection.execute(
+      `UPDATE password_reset_tokens
+       SET used_at = datetime('now')
+       WHERE token_id = ?`,
+      [resetRecord.token_id]
+    );
+
+    // Invalidate any other outstanding reset links for this account.
+    await connection.execute(
+      `DELETE FROM password_reset_tokens
+       WHERE user_id = ?
+         AND token_id <> ?
+         AND used_at IS NULL`,
+      [resetRecord.user_id, resetRecord.token_id]
+    );
+
+    await connection.commit();
+
+    return res.json({
+      message: 'Your password has been reset successfully. Please sign in with your new password.'
+    });
+
+  } catch (error) {
+    if (connection) {
+      await connection.rollback();
+    }
+
+    next(error);
+
+  } finally {
+    if (connection) {
+      connection.release();
+    }
+  }
+});
+
 export default router;
