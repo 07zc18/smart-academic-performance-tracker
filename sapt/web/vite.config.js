@@ -15,9 +15,16 @@ export default defineConfig({
         theme_color: '#142B50',
         background_color: '#F6F7FB',
         display: 'standalone',
+        id: '/',
         start_url: '/',
         scope: '/',
         icons: [
+          {
+            src: '/sapt-icon.svg',
+            sizes: '512x512',
+            type: 'image/svg+xml',
+            purpose: 'any'
+          },
           {
             src: '/icon-192.png',
             sizes: '192x192',
