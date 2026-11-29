@@ -2,7 +2,6 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
-import nodemailer from 'nodemailer';
 import { pool } from '../config/db.js';
 import { auth } from '../middleware/auth.js';
 import { calculateGpa, calculateTarget } from '../services/academic.js';
@@ -1100,7 +1099,7 @@ router.delete('/academic-events/:id', auth, async (req, res, next) => {
 
 
 // ==========================================
-// FORGOT PASSWORD - SEND RESET EMAIL
+// FORGOT PASSWORD - SEND RESET EMAIL VIA RESEND
 // ==========================================
 router.post('/auth/forgot-password', async (req, res, next) => {
   let tokenHash;
@@ -1127,28 +1126,38 @@ router.post('/auth/forgot-password', async (req, res, next) => {
       return res.json({ message: genericMessage });
     }
 
-    // Check email configuration before creating a reset token.
-    const requiredSettings = [
-      'SMTP_HOST',
-      'SMTP_USER',
-      'SMTP_PASS',
-      'FRONTEND_URL'
-    ];
+    // Resend configuration.
+    const requiredSettings = ['RESEND_API_KEY', 'APP_URL'];
 
     if (requiredSettings.some(key => !process.env[key])) {
-      throw new Error('Email configuration is incomplete.');
+      throw new Error('Resend email configuration is incomplete.');
     }
 
     const user = users[0];
 
-    // Generate a secure random token. Store only its SHA-256 hash.
+    // 60-second cooldown. Preserve the existing reset link during cooldown.
+    const [recentRequests] = await pool.execute(
+      `SELECT token_id
+       FROM password_reset_tokens
+       WHERE user_id = ?
+         AND created_at >= datetime('now', '-60 seconds')
+       LIMIT 1`,
+      [user.user_id]
+    );
+
+    if (recentRequests.length) {
+      return res.json({ message: genericMessage });
+    }
+
+    // Generate a secure token. Store only its SHA-256 hash.
     const rawToken = crypto.randomBytes(32).toString('hex');
+
     tokenHash = crypto
       .createHash('sha256')
       .update(rawToken)
       .digest('hex');
 
-    // Remove previous unused reset tokens for this user.
+    // Remove previous unused tokens.
     await pool.execute(
       `DELETE FROM password_reset_tokens
        WHERE user_id = ? AND used_at IS NULL`,
@@ -1163,44 +1172,57 @@ router.post('/auth/forgot-password', async (req, res, next) => {
       [user.user_id, tokenHash]
     );
 
-    const transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT || 587),
-      secure: Number(process.env.SMTP_PORT) === 465,
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS
-      }
-    });
-
-    const frontendUrl = process.env.FRONTEND_URL.replace(/\/+$/, '');
+    const appUrl = process.env.APP_URL.replace(/\/+$/, '');
     const resetUrl =
-      `${frontendUrl}/?resetToken=${encodeURIComponent(rawToken)}`;
+      `${appUrl}/?resetToken=${encodeURIComponent(rawToken)}`;
 
-    await transporter.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: user.email,
-      subject: 'Reset your SAPT password',
-      text:
-        `We received a request to reset your SAPT password.\n\n` +
-        `Open this link to choose a new password:\n${resetUrl}\n\n` +
-        `This link expires in 15 minutes. If you did not request this, ignore this email.`,
-      html: `
-        <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:25px;color:#30374b">
-          <h2 style="color:#6675e5">Reset your SAPT password</h2>
-          <p>We received a request to reset your SAPT password.</p>
-          <p>Click the button below to choose a new password.</p>
-          <p style="margin:28px 0">
-            <a href="${resetUrl}"
-               style="background:#6675e5;color:white;text-decoration:none;padding:13px 22px;border-radius:8px">
-              Reset Password
-            </a>
-          </p>
-          <p>This link expires in 15 minutes.</p>
-          <p>If you did not request a password reset, you can ignore this email.</p>
-        </div>
-      `
+    const from =
+      process.env.RESEND_FROM || 'SAPT <onboarding@resend.dev>';
+
+    const emailResponse = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        from,
+        to: [user.email],
+        subject: 'Reset your SAPT password',
+        text:
+          'We received a request to reset your SAPT password.\n\n' +
+          `Open this link to choose a new password:\n${resetUrl}\n\n` +
+          'This link expires in 15 minutes. If you did not request this, ignore this email.',
+        html: `
+          <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:25px;color:#30374b">
+            <div style="font-size:13px;font-weight:bold;letter-spacing:1px;color:#6675e5">SAPT</div>
+            <h2 style="color:#142B50">Reset your SAPT password</h2>
+            <p>We received a request to reset your SAPT password.</p>
+            <p>Click the button below to choose a new password.</p>
+            <p style="margin:28px 0">
+              <a href="${resetUrl}"
+                 style="background:#142B50;color:white;text-decoration:none;padding:13px 22px;border-radius:8px;display:inline-block">
+                Reset Password
+              </a>
+            </p>
+            <p>This link expires in 15 minutes.</p>
+            <p>If you did not request a password reset, you can ignore this email.</p>
+          </div>
+        `
+      })
     });
+
+    const emailResult = await emailResponse.json().catch(() => ({}));
+
+    if (!emailResponse.ok) {
+      console.error('Resend email request failed:', emailResult);
+      throw new Error('Could not send the password reset email.');
+    }
+
+    console.log(
+      'SAPT password reset email accepted by Resend:',
+      emailResult.id
+    );
 
     return res.json({ message: genericMessage });
 
@@ -1219,10 +1241,7 @@ router.post('/auth/forgot-password', async (req, res, next) => {
 
     next(error);
   }
-});
-
-
-// ==========================================
+});// ==========================================
 // RESET PASSWORD - VERIFY TOKEN AND UPDATE
 // ==========================================
 router.post('/auth/reset-password', async (req, res, next) => {
