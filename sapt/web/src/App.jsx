@@ -121,7 +121,7 @@ function App() {
       <aside className={`sidebar ${mobileNav ? 'open' : ''}`}>
         <div className="brand">
           <div className="brand-mark">
-            <GraduationCap />
+            <img src="/icon-192.png" alt="SAPT logo" />
           </div>
 
           <div>
@@ -384,7 +384,7 @@ function Auth({ onLogin }) {
         <InstallApp />
         <div className="auth-brand">
           <div className="brand-mark">
-            <GraduationCap />
+            <img src="/icon-192.png" alt="SAPT logo" />
           </div>
           <div>
             <b>SAPT</b>
