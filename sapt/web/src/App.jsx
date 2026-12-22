@@ -89,11 +89,19 @@ function App() {
     }
   };
 
-  const logout = () => {
-    localStorage.removeItem('sapt_token');
-    setUser(null);
-    setSemesters([]);
-    setPage('Dashboard');
+  const logout = async () => {
+    try {
+      await api('/auth/logout', {
+        method: 'POST'
+      });
+    } catch (error) {
+      console.error('Logout request failed:', error);
+    } finally {
+      localStorage.removeItem('sapt_token');
+      setUser(null);
+      setSemesters([]);
+      setPage('Dashboard');
+    }
   };
 
   if (!user) {

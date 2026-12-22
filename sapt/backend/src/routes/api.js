@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { pool } from '../config/db.js';
 import { auth } from '../middleware/auth.js';
@@ -157,6 +156,26 @@ async function validateEventRelations(
 
   return null;
 }
+async function createSession(db, userId) {
+  const token = crypto.randomBytes(32).toString('hex');
+
+  const tokenHash = crypto
+    .createHash('sha256')
+    .update(token)
+    .digest('hex');
+
+  const expiresAt =
+    Math.floor(Date.now() / 1000) + (30 * 24 * 60 * 60);
+
+  await db.execute(
+    `INSERT INTO sessions (user_id, token_hash, expires_at)
+     VALUES (?, ?, ?)`,
+    [userId, tokenHash, expiresAt]
+  );
+
+  return token;
+}
+
 router.post('/auth/register', async (req, res, next) => {
   let connection;
 
@@ -197,15 +216,14 @@ router.post('/auth/register', async (req, res, next) => {
       );
     }
 
-    await connection.commit();
-
-    const token = jwt.sign(
-      { userId: userResult.insertId, email: normalizedEmail },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' }
+    const token = await createSession(
+      connection,
+      userResult.insertId
     );
 
-    res.status(201).json({
+    await connection.commit();
+
+    return res.status(201).json({
       token,
       user: {
         user_id: userResult.insertId,
@@ -213,6 +231,7 @@ router.post('/auth/register', async (req, res, next) => {
         email: normalizedEmail
       }
     });
+
   } catch (error) {
     if (connection) {
       await connection.rollback();
@@ -225,14 +244,82 @@ router.post('/auth/register', async (req, res, next) => {
     }
 
     next(error);
+
   } finally {
     if (connection) {
       connection.release();
     }
   }
 });
-router.post('/auth/login', async(req,res,next)=>{try{const {email,password}=req.body;const [rows]=await pool.execute('SELECT * FROM users WHERE email=?',[String(email||'').toLowerCase()]);if(!rows.length||!await bcrypt.compare(password||'',rows[0].password_hash))return res.status(401).json({message:'Incorrect email or password.'});const u=rows[0];const token=jwt.sign({userId:u.user_id,email:u.email},process.env.JWT_SECRET,{expiresIn:'7d'});res.json({token,user:{user_id:u.user_id,name:u.name,email:u.email}});}catch(e){next(e);}});
-router.get('/auth/me',auth,async(req,res,next)=>{try{const [[u]]=await pool.execute('SELECT user_id,name,email FROM users WHERE user_id=?',[req.user.userId]);res.json({user:u});}catch(e){next(e);}});
+
+router.post('/auth/login', async (req, res, next) => {
+  try {
+    const { email, password } = req.body;
+
+    const normalizedEmail = String(email || '')
+      .trim()
+      .toLowerCase();
+
+    const [rows] = await pool.execute(
+      'SELECT * FROM users WHERE email = ?',
+      [normalizedEmail]
+    );
+
+    if (
+      !rows.length ||
+      !await bcrypt.compare(password || '', rows[0].password_hash)
+    ) {
+      return res.status(401).json({
+        message: 'Incorrect email or password.'
+      });
+    }
+
+    const user = rows[0];
+    const token = await createSession(pool, user.user_id);
+
+    return res.json({
+      token,
+      user: {
+        user_id: user.user_id,
+        name: user.name,
+        email: user.email
+      }
+    });
+
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/auth/me', auth, async (req, res, next) => {
+  try {
+    const [[user]] = await pool.execute(
+      'SELECT user_id, name, email FROM users WHERE user_id = ?',
+      [req.user.userId]
+    );
+
+    return res.json({ user });
+
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/auth/logout', auth, async (req, res, next) => {
+  try {
+    await pool.execute(
+      'DELETE FROM sessions WHERE token_hash = ?',
+      [req.sessionTokenHash]
+    );
+
+    return res.json({
+      message: 'Logged out successfully.'
+    });
+
+  } catch (error) {
+    next(error);
+  }
+});
 router.get('/profile',auth,async(req,res,next)=>{try{const [[u]]=await pool.execute('SELECT u.name,u.email,p.university,p.course FROM users u LEFT JOIN student_profiles p ON p.user_id=u.user_id WHERE u.user_id=?',[req.user.userId]);res.json(u);}catch(e){next(e);}});
 router.put('/profile',auth,async(req,res,next)=>{try{const {name,university,course}=req.body;await pool.execute('UPDATE users SET name=? WHERE user_id=?',[name,req.user.userId]);await pool.execute('UPDATE student_profiles SET university=?,course=? WHERE user_id=?',[university||null,course||null,req.user.userId]);res.json({message:'Profile updated.'});}catch(e){next(e);}});
 router.get('/grading-scales',auth,async(req,res,next)=>{try{const [scales]=await pool.execute('SELECT * FROM grading_scales WHERE user_id=? ORDER BY is_default DESC,scale_id',[req.user.userId]);for(const s of scales){const [items]=await pool.execute('SELECT item_id,grade,grade_point FROM grade_scale_items WHERE scale_id=? ORDER BY grade_point DESC',[s.scale_id]);s.items=items;}res.json(scales);}catch(e){next(e);}});
@@ -1304,14 +1391,22 @@ router.post('/auth/reset-password', async (req, res, next) => {
       [resetRecord.token_id]
     );
 
-    // Invalidate any other outstanding reset links for this account.
+   // Invalidate any other outstanding reset links.
     await connection.execute(
       `DELETE FROM password_reset_tokens
-       WHERE user_id = ?
-         AND token_id <> ?
-         AND used_at IS NULL`,
+      WHERE user_id = ?
+        AND token_id <> ?
+        AND used_at IS NULL`,
       [resetRecord.user_id, resetRecord.token_id]
     );
+
+    // Revoke all active login sessions after password reset.
+    await connection.execute(
+      'DELETE FROM sessions WHERE user_id = ?',
+      [resetRecord.user_id]
+    );
+
+    await connection.commit();
 
     await connection.commit();
 
